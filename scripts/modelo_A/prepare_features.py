@@ -9,10 +9,10 @@ from datetime import date
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SAMPLE = PROJECT_ROOT / "data/interim/final_sample.csv"
+DATASETS = ("2k", "4k")
 DEFAULT_RAW = PROJECT_ROOT / "data/raw"
-DEFAULT_OUTPUT = PROJECT_ROOT / "data/processed/modelo_A"
-REFERENCE_DATE = date(2026, 11, 21)
+REFERENCE_DATES = {"2k": date(2026, 11, 21), "4k": date(2026, 11, 28)}
+REFERENCE_DATE = REFERENCE_DATES["2k"]
 PLATFORMS = ("windows", "mac", "linux")
 
 
@@ -142,31 +142,39 @@ def prepare(sample, metadata, reference_date):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sample", type=Path, default=DEFAULT_SAMPLE)
+    parser.add_argument("--dataset", choices=DATASETS, default="4k",
+                        help="Dataset a procesar (2k o 4k; por defecto: 4k).")
+    parser.add_argument("--sample", type=Path, default=None,
+                        help="Ruta a final_sample.csv (por defecto: data/interim/<dataset>/final_sample.csv).")
     parser.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW)
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--reference-date", type=date.fromisoformat, default=REFERENCE_DATE,
-                        help="Fecha de referencia AAAA-MM-DD (por defecto: 2026-11-21).")
+    parser.add_argument("--output-dir", type=Path, default=None,
+                        help="Carpeta de salida (por defecto: data/processed/<dataset>/modelo_A).")
+    parser.add_argument("--reference-date", type=date.fromisoformat, default=None,
+                        help="Fecha de referencia AAAA-MM-DD (por defecto: 2026-11-21 en 2k, 2026-11-28 en 4k).")
     args = parser.parse_args()
+    sample_path = args.sample or (PROJECT_ROOT / "data" / "interim" / args.dataset / "final_sample.csv")
+    output_dir = args.output_dir or (PROJECT_ROOT / "data" / "processed" / args.dataset / "modelo_A")
+    ref_date = args.reference_date or REFERENCE_DATES[args.dataset]
     try:
-        sample = read_sample(args.sample)
+        sample = read_sample(sample_path)
         metadata = read_metadata(args.raw_dir, {row["appid"] for row in sample})
-        rows, config = prepare(sample, metadata, args.reference_date)
+        rows, config = prepare(sample, metadata, ref_date)
     except (OSError, ValueError) as error:
         parser.exit(1, f"Error: {error}\n")
-    config["sample_path"] = str(args.sample.resolve())
+    config["dataset"] = args.dataset
+    config["sample_path"] = str(sample_path.resolve())
     config["raw_dir"] = str(args.raw_dir.resolve())
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    with (args.output_dir / "features.csv").open("w", encoding="utf-8", newline="") as f:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with (output_dir / "features.csv").open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=["appid"] + config["feature_columns"])
         writer.writeheader()
         writer.writerows(rows)
-    with (args.output_dir / "preprocessing.json").open("w", encoding="utf-8") as f:
+    with (output_dir / "preprocessing.json").open("w", encoding="utf-8") as f:
         json.dump(config, f, ensure_ascii=False, indent=2)
         f.write("\n")
-    print(f"Juegos: {len(rows)} | variables: {len(config['feature_columns'])}")
-    print(f"Fecha de referencia: {args.reference_date}")
-    print(f"Resultados: {args.output_dir.resolve()}")
+    print(f"Dataset: {args.dataset} | Juegos: {len(rows)} | variables: {len(config['feature_columns'])}")
+    print(f"Fecha de referencia: {ref_date}")
+    print(f"Resultados: {output_dir.resolve()}")
 
 
 if __name__ == "__main__":

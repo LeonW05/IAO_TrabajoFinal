@@ -20,16 +20,15 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import normalize
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SAMPLE = PROJECT_ROOT / "data/interim/final_sample.csv"
+DATASETS = ("2k", "4k")
 DEFAULT_RAW = PROJECT_ROOT / "data/raw"
-DEFAULT_REVIEWS = DEFAULT_RAW / "reviews.jsonl"
-DEFAULT_OUTPUT = PROJECT_ROOT / "data/processed/modelo_B"
 MODELO_A_SCRIPT = PROJECT_ROOT / "scripts/modelo_A/prepare_features.py"
 
 SEED = 20261109
 MIN_REVIEWS = 10
 SVD_COMPONENTS = 50
-REFERENCE_DATE = date(2026, 11, 21)
+REFERENCE_DATES = {"2k": date(2026, 11, 21), "4k": date(2026, 11, 28)}
+REFERENCE_DATE = REFERENCE_DATES["2k"]
 # Campos de descripción por orden de preferencia (el primero no vacío tras limpiar).
 DESCRIPTION_FIELDS = ("detailed_description", "about_the_game", "short_description")
 # Peso por defecto de cada bloque (1 = misma varianza total que los metadatos).
@@ -63,29 +62,34 @@ def clean_description(text):
     return SPACES.sub(" ", URL.sub(" ", text)).strip()
 
 
-def read_reviews(path, appids):
+def read_reviews(paths, appids):
     """Devuelve, por appid, las reseñas con texto y el resumen de Steam (último registro válido)."""
+    if isinstance(paths, Path):
+        paths = [paths]
+    if not paths:
+        raise ValueError("No se encontraron archivos reviews*.jsonl.")
     records = {}
-    with path.open(encoding="utf-8") as f:
-        for line_number, line in enumerate(f, 1):
-            if not line.strip():
-                continue
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError as error:
-                raise ValueError(f"JSON inválido en {path}:{line_number}") from error
-            appid = str(record.get("appid", ""))
-            if appid not in appids:
-                continue
-            response = (record.get("payload") or {}).get("response")
-            if record.get("status") != 200 or not isinstance(response, dict):
-                continue
-            summary = response.get("query_summary")
-            if not isinstance(summary, dict):
-                continue
-            texts = [clean_review(item["review"]) for item in response.get("reviews") or []
-                     if isinstance(item.get("review"), str)]
-            records[appid] = {"texts": [text for text in texts if text], "summary": summary}
+    for path in paths:
+        with path.open(encoding="utf-8") as f:
+            for line_number, line in enumerate(f, 1):
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise ValueError(f"JSON inválido en {path}:{line_number}") from error
+                appid = str(record.get("appid", ""))
+                if appid not in appids:
+                    continue
+                response = (record.get("payload") or {}).get("response")
+                if record.get("status") != 200 or not isinstance(response, dict):
+                    continue
+                summary = response.get("query_summary")
+                if not isinstance(summary, dict):
+                    continue
+                texts = [clean_review(item["review"]) for item in response.get("reviews") or []
+                         if isinstance(item.get("review"), str)]
+                records[appid] = {"texts": [text for text in texts if text], "summary": summary}
     missing = sorted(appid for appid in appids if appid not in records)
     if missing:
         raise ValueError(f"Faltan reseñas válidas para {len(missing)} juegos: {', '.join(missing[:10])}")
@@ -238,12 +242,17 @@ def build_features(sample, metadata, reviews, args, modelo_a):
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sample", type=Path, default=DEFAULT_SAMPLE)
+    parser.add_argument("--dataset", choices=DATASETS, default="4k",
+                        help="Dataset a procesar (2k o 4k; por defecto: 4k).")
+    parser.add_argument("--sample", type=Path, default=None,
+                        help="Ruta a final_sample.csv (por defecto: data/interim/<dataset>/final_sample.csv).")
     parser.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW, help="Carpeta con appdetails_candidates*.jsonl.")
-    parser.add_argument("--reviews", type=Path, default=DEFAULT_REVIEWS)
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--reference-date", type=date.fromisoformat, default=REFERENCE_DATE,
-                        help="Fecha de referencia AAAA-MM-DD (por defecto: 2026-11-21).")
+    parser.add_argument("--reviews", type=Path, default=None,
+                        help="Archivo JSONL de reseñas (por defecto: todos los reviews*.jsonl de --raw-dir).")
+    parser.add_argument("--output-dir", type=Path, default=None,
+                        help="Carpeta de salida (por defecto: data/processed/<dataset>/modelo_B).")
+    parser.add_argument("--reference-date", type=date.fromisoformat, default=None,
+                        help="Fecha de referencia AAAA-MM-DD (por defecto: 2026-11-21 en 2k, 2026-11-28 en 4k).")
     parser.add_argument("--min-reviews", type=int, default=MIN_REVIEWS,
                         help="Mínimo de reseñas con texto por juego (por defecto: 10).")
     parser.add_argument("--svd-components", type=int, default=SVD_COMPONENTS,
@@ -253,6 +262,9 @@ def parse_args():
         parser.add_argument(f"--weight-{name.replace('_', '-')}", type=float, default=default,
                             dest=f"weight_{name}", help=f"Peso del bloque {name} (por defecto: {default}).")
     args = parser.parse_args()
+    args.sample = args.sample or (PROJECT_ROOT / "data" / "interim" / args.dataset / "final_sample.csv")
+    args.output_dir = args.output_dir or (PROJECT_ROOT / "data" / "processed" / args.dataset / "modelo_B")
+    args.reference_date = args.reference_date or REFERENCE_DATES[args.dataset]
     args.weights = {name: getattr(args, f"weight_{name}") for name in BLOCK_WEIGHTS}
     if args.min_reviews < 1 or any(weight < 0 for weight in args.weights.values()):
         parser.error("--min-reviews debe ser >= 1 y los pesos no pueden ser negativos.")
@@ -261,11 +273,12 @@ def parse_args():
 
 def main():
     args = parse_args()
+    review_paths = [args.reviews] if args.reviews is not None else sorted(args.raw_dir.glob("reviews*.jsonl"))
     try:
         modelo_a = load_modelo_a()
         sample = modelo_a.read_sample(args.sample)
         appids = {row["appid"] for row in sample}
-        reviews = read_reviews(args.reviews, appids)
+        reviews = read_reviews(review_paths, appids)
         excluded = {appid: len(reviews[appid]["texts"]) for appid in sorted(appids, key=int)
                     if len(reviews[appid]["texts"]) < args.min_reviews}
         sample = [row for row in sample if row["appid"] not in excluded]
@@ -276,8 +289,10 @@ def main():
     except (OSError, ValueError) as error:
         raise SystemExit(f"Error: {error}")
 
-    config.update({"sample_path": str(args.sample.resolve()), "raw_dir": str(args.raw_dir.resolve()),
-                   "reviews_path": str(args.reviews.resolve()), "sample_rows": len(excluded) + len(rows),
+    config.update({"dataset": args.dataset, "sample_path": str(args.sample.resolve()),
+                   "raw_dir": str(args.raw_dir.resolve()),
+                   "reviews_paths": [str(p.resolve()) for p in review_paths],
+                   "sample_rows": len(excluded) + len(rows),
                    "excluded_below_min_reviews": excluded})
     out = args.output_dir
     out.mkdir(parents=True, exist_ok=True)

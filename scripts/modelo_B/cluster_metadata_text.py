@@ -20,8 +20,7 @@ import scipy.sparse as sp
 from sklearn.metrics import adjusted_rand_score, davies_bouldin_score, silhouette_score
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DIR = PROJECT_ROOT / "data/processed/modelo_B"
-DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "modelos/modelo_B"
+DATASETS = ("2k", "4k")
 MODELO_A_SCRIPT = PROJECT_ROOT / "scripts/modelo_A/cluster_metadata.py"
 SEED = 20261109
 TERM_LIMIT = 10
@@ -283,15 +282,20 @@ def print_report(results, selected, output_dir, modelo_a):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--features", type=Path, default=DEFAULT_DIR / "features.csv")
-    parser.add_argument("--preprocessing", type=Path, default=DEFAULT_DIR / "preprocessing.json")
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
+    parser.add_argument("--dataset", choices=DATASETS, default="4k",
+                        help="Dataset a agrupar (2k o 4k; por defecto: 4k).")
+    parser.add_argument("--features", type=Path, default=None,
+                        help="Ruta a features.csv (por defecto: data/processed/<dataset>/modelo_B/features.csv).")
+    parser.add_argument("--preprocessing", type=Path, default=None,
+                        help="Ruta a preprocessing.json (por defecto: data/processed/<dataset>/modelo_B/preprocessing.json).")
+    parser.add_argument("--output-dir", type=Path, default=None,
+                        help="Directorio de salida (por defecto: modelos/<dataset>/modelo_B).")
     parser.add_argument("--tfidf-reviews", type=Path, default=None,
-                        help="Por defecto, tfidf_reviews.npz dentro de --output-dir.")
+                        help="Por defecto, tfidf_reviews.npz junto a --features.")
     parser.add_argument("--tfidf-description", type=Path, default=None,
-                        help="Por defecto, tfidf_description.npz dentro de --output-dir.")
+                        help="Por defecto, tfidf_description.npz junto a --features.")
     parser.add_argument("--vocabulary", type=Path, default=None,
-                        help="Por defecto, text_vocabulary.json dentro de --output-dir.")
+                        help="Por defecto, text_vocabulary.json junto a --features.")
     parser.add_argument("--k-min", type=int, default=2)
     parser.add_argument("--k-max", type=int, default=10)
     parser.add_argument(
@@ -300,6 +304,10 @@ def main():
         help="Cinco semillas para K-Means (por defecto: 20261109 a 20261113).",
     )
     args = parser.parse_args()
+    default_in = PROJECT_ROOT / "data" / "processed" / args.dataset / "modelo_B"
+    features_path = args.features or (default_in / "features.csv")
+    preprocessing_path = args.preprocessing or (default_in / "preprocessing.json")
+    output_dir = args.output_dir or (PROJECT_ROOT / "modelos" / args.dataset / "modelo_B")
     try:
         if args.k_min < 2 or args.k_max < args.k_min:
             raise ValueError("El rango de grupos debe cumplir 2 <= k-min <= k-max.")
@@ -307,14 +315,14 @@ def main():
             raise ValueError("Las cinco semillas deben ser distintas.")
         modelo_a = load_modelo_a()
         appids, raw_matrix, feature_columns, config = modelo_a.read_inputs(
-            args.features, args.preprocessing
+            features_path, preprocessing_path
         )
         if args.k_max >= len(appids):
             raise ValueError(
                 f"k-max={args.k_max} no cabe en una muestra de {len(appids)} juegos."
             )
         matrix = modelo_a.validate_matrix(raw_matrix)
-        text = load_text(args.output_dir, args.tfidf_reviews, args.tfidf_description,
+        text = load_text(features_path.parent, args.tfidf_reviews, args.tfidf_description,
                          args.vocabulary, len(appids))
         k_values = range(args.k_min, args.k_max + 1)
         results, models, labels_by_configuration = [], {}, {}
@@ -370,14 +378,14 @@ def main():
         profiles = build_profiles(matrix, labels, feature_columns, config,
                                   selected["k"], text, modelo_a)
         save_outputs(
-            args.output_dir, args.features, args.preprocessing, appids, results, selected,
+            output_dir, features_path, preprocessing_path, appids, results, selected,
             labels, profiles, k_values, len(feature_columns), args.seeds, best_model,
             config, modelo_a,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"Error: {error}\n")
-    print(f"Juegos: {len(appids)} | variables: {len(feature_columns)}")
-    print_report(results, selected, args.output_dir, modelo_a)
+    print(f"Dataset: {args.dataset} | Juegos: {len(appids)} | variables: {len(feature_columns)}")
+    print_report(results, selected, output_dir, modelo_a)
 
 
 if __name__ == "__main__":

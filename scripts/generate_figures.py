@@ -1,7 +1,8 @@
 """Genera las figuras de análisis interno, comparación A x B y validación externa
-para la memoria del proyecto (modelos/figuras/*.png).
+para la memoria del proyecto (modelos/<dataset>/figuras/*.png).
 """
 
+import argparse
 import csv
 import json
 import math
@@ -11,7 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-OUT_DIR = PROJECT_ROOT / "modelos" / "figuras"
+DATASETS = ("2k", "4k")
 
 # Estilo limpio y homogéneo para memoria académica
 plt.rcParams.update({
@@ -28,12 +29,21 @@ plt.rcParams.update({
     "grid.linestyle": "--",
 })
 
-PALETTE = ["#2b5c8f", "#d95f02"]  # Cluster 0 (azul), Cluster 1 (naranja)
+PALETTE = [
+    "#2b5c8f", "#d95f02", "#2ca02c", "#9467bd", "#8c564b",
+    "#e377c2", "#7f7f7f", "#bcbd22", "#17becf", "#1f77b4",
+]
+ALGO_NAMES = {"kmeans": "K-Means", "agglomerative": "Ward"}
 
 
 def read_csv_rows(path: Path) -> list[dict]:
     with path.open(encoding="utf-8", newline="") as f:
         return list(csv.DictReader(f))
+
+
+def read_json(path: Path) -> dict:
+    with path.open(encoding="utf-8") as f:
+        return json.load(f)
 
 
 def parse_top_list(raw: str) -> list[tuple[str, float]]:
@@ -58,35 +68,34 @@ def parse_top_list(raw: str) -> list[tuple[str, float]]:
     return items
 
 
-def load_game_level_data():
+def load_game_level_data(processed_dir: Path, models_dir: Path):
     """Reconstruye precio en EUR, antigüedad en años y asignaciones de A y B por appid."""
-    with (PROJECT_ROOT / "data/processed/modelo_A/preprocessing.json").open(encoding="utf-8") as f:
-        prep_a = json.load(f)
+    prep_a = read_json(processed_dir / "modelo_A/preprocessing.json")
     p_mean = prep_a["numeric_scaling"]["price_log1p"]["mean"]
     p_scale = prep_a["numeric_scaling"]["price_log1p"]["scale"]
     a_mean = prep_a["numeric_scaling"]["age_years"]["mean"]
     a_scale = prep_a["numeric_scaling"]["age_years"]["scale"]
 
     meta_by_id = {}
-    for row in read_csv_rows(PROJECT_ROOT / "data/processed/modelo_A/features.csv"):
+    for row in read_csv_rows(processed_dir / "modelo_A/features.csv"):
         aid = row["appid"]
         p_log = float(row["price_log1p_scaled"]) * p_scale + p_mean
         age = float(row["age_years_scaled"]) * a_scale + a_mean
         meta_by_id[aid] = {"price_eur": math.expm1(p_log), "age_years": age}
 
-    assign_a = {r["appid"]: int(r["cluster"]) for r in read_csv_rows(PROJECT_ROOT / "modelos/modelo_A/cluster_assignments.csv")}
-    assign_b = {r["appid"]: int(r["cluster"]) for r in read_csv_rows(PROJECT_ROOT / "modelos/modelo_B/cluster_assignments.csv")}
+    assign_a = {r["appid"]: int(r["cluster"]) for r in read_csv_rows(models_dir / "modelo_A/cluster_assignments.csv")}
+    assign_b = {r["appid"]: int(r["cluster"]) for r in read_csv_rows(models_dir / "modelo_B/cluster_assignments.csv")}
     return meta_by_id, assign_a, assign_b
 
 
 # ---------------------------------------------------------------------------
 # FIGURA 1: Selección de k y algoritmo (Silhouette y Davies-Bouldin)
 # ---------------------------------------------------------------------------
-def plot_model_selection():
+def plot_model_selection(models_dir: Path, out_dir: Path):
     fig, axes = plt.subplots(2, 2, figsize=(11, 7.2), sharex=True)
     configs = [
-        ("Modelo A (Metadatos)", PROJECT_ROOT / "modelos/modelo_A/clustering_metrics.csv", 0),
-        ("Modelo B (Metadatos + Texto)", PROJECT_ROOT / "modelos/modelo_B/clustering_metrics.csv", 1),
+        ("Modelo A (Metadatos)", models_dir / "modelo_A/clustering_metrics.csv", 0),
+        ("Modelo B (Metadatos + Texto)", models_dir / "modelo_B/clustering_metrics.csv", 1),
     ]
     algo_style = {
         "kmeans": ("K-Means", "o-", "#2b5c8f"),
@@ -119,39 +128,40 @@ def plot_model_selection():
 
     fig.suptitle("Evolución de métricas internas según k y algoritmo (círculo rojo = seleccionado)", fontsize=12.5, fontweight="bold")
     fig.tight_layout()
-    fig.savefig(OUT_DIR / "01_seleccion_k_metricas.png")
+    fig.savefig(out_dir / "01_seleccion_k_metricas.png")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
 # FIGURA 2: Heatmap de perfiles de clusters (Modelo A y Modelo B)
 # ---------------------------------------------------------------------------
-def plot_profiles_heatmap():
-    prof_a = read_csv_rows(PROJECT_ROOT / "modelos/modelo_A/cluster_profiles.csv")
-    prof_b = read_csv_rows(PROJECT_ROOT / "modelos/modelo_B/cluster_profiles.csv")
+def plot_profiles_heatmap(processed_dir: Path, models_dir: Path, out_dir: Path):
+    prof_a = sorted(read_csv_rows(models_dir / "modelo_A/cluster_profiles.csv"), key=lambda r: int(r["cluster"]))
+    prof_b = sorted(read_csv_rows(models_dir / "modelo_B/cluster_profiles.csv"), key=lambda r: int(r["cluster"]))
+    k_a, k_b = len(prof_a), len(prof_b)
 
-    # Recopilar proporciones exactas de géneros desde features.csv de A y B
-    def get_genre_rates(features_path, prep_path, assignments, prefix):
-        with prep_path.open(encoding="utf-8") as f:
-            prep = json.load(f)
+    def get_genre_rates(features_path, prep_path, assignments, prefix, n_clusters):
+        prep = read_json(prep_path)
         vocab = prep["metadata"]["vocabularies"]["genres"] if "metadata" in prep else prep["vocabularies"]["genres"]
         rows = read_csv_rows(features_path)
-        by_c = {0: [], 1: []}
+        by_c = {c: [] for c in range(n_clusters)}
         for r in rows:
-            c = assignments[r["appid"]]
-            by_c[c].append(r)
+            by_c[assignments[r["appid"]]].append(r)
         rates = {}
         for gid, gname in vocab.items():
             col = f"{prefix}{gid}"
-            if col in rows[0]:
-                rates[gname] = [np.mean([float(x[col]) for x in by_c[c]]) for c in (0, 1)]
+            if rows and col in rows[0]:
+                rates[gname] = [
+                    float(np.mean([float(x[col]) for x in by_c[c]])) if by_c[c] else 0.0
+                    for c in range(n_clusters)
+                ]
         return rates
 
-    assign_a = {r["appid"]: int(r["cluster"]) for r in read_csv_rows(PROJECT_ROOT / "modelos/modelo_A/cluster_assignments.csv")}
-    assign_b = {r["appid"]: int(r["cluster"]) for r in read_csv_rows(PROJECT_ROOT / "modelos/modelo_B/cluster_assignments.csv")}
+    assign_a = {r["appid"]: int(r["cluster"]) for r in read_csv_rows(models_dir / "modelo_A/cluster_assignments.csv")}
+    assign_b = {r["appid"]: int(r["cluster"]) for r in read_csv_rows(models_dir / "modelo_B/cluster_assignments.csv")}
 
-    g_a = get_genre_rates(PROJECT_ROOT / "data/processed/modelo_A/features.csv", PROJECT_ROOT / "data/processed/modelo_A/preprocessing.json", assign_a, "genres_")
-    g_b = get_genre_rates(PROJECT_ROOT / "data/processed/modelo_B/features.csv", PROJECT_ROOT / "data/processed/modelo_B/preprocessing.json", assign_b, "meta_genres_")
+    g_a = get_genre_rates(processed_dir / "modelo_A/features.csv", processed_dir / "modelo_A/preprocessing.json", assign_a, "genres_", k_a)
+    g_b = get_genre_rates(processed_dir / "modelo_B/features.csv", processed_dir / "modelo_B/preprocessing.json", assign_b, "meta_genres_", k_b)
 
     key_genres = ["Indie", "Action", "Adventure", "Casual", "Simulation", "RPG", "Strategy"]
     row_labels = [
@@ -164,26 +174,27 @@ def plot_profiles_heatmap():
         *[f"Género: {g} (%)" for g in key_genres],
     ]
 
-    # Matriz de valores reales para anotar en celdas
-    raw_matrix = np.full((len(row_labels), 4), np.nan)
-    for c in (0, 1):
+    total_cols = k_a + k_b
+    raw_matrix = np.full((len(row_labels), total_cols), np.nan)
+    for c in range(k_a):
         raw_matrix[0, c] = float(prof_a[c]["mean_price_eur"])
         raw_matrix[1, c] = float(prof_a[c]["mean_age_years"])
         raw_matrix[2, c] = float(prof_a[c]["rate_platform_mac"]) * 100
         raw_matrix[3, c] = float(prof_a[c]["rate_platform_linux"]) * 100
         for idx, g in enumerate(key_genres):
-            raw_matrix[6 + idx, c] = g_a.get(g, [0, 0])[c] * 100
+            raw_matrix[6 + idx, c] = g_a.get(g, [0.0] * k_a)[c] * 100
 
-        raw_matrix[0, 2 + c] = float(prof_b[c]["mean_price_eur"])
-        raw_matrix[1, 2 + c] = float(prof_b[c]["mean_age_years"])
-        raw_matrix[2, 2 + c] = float(prof_b[c]["rate_platform_mac"]) * 100
-        raw_matrix[3, 2 + c] = float(prof_b[c]["rate_platform_linux"]) * 100
-        raw_matrix[4, 2 + c] = float(prof_b[c]["mean_pct_positive"])
-        raw_matrix[5, 2 + c] = float(prof_b[c]["mean_review_words"])
+    for c in range(k_b):
+        col = k_a + c
+        raw_matrix[0, col] = float(prof_b[c]["mean_price_eur"])
+        raw_matrix[1, col] = float(prof_b[c]["mean_age_years"])
+        raw_matrix[2, col] = float(prof_b[c]["rate_platform_mac"]) * 100
+        raw_matrix[3, col] = float(prof_b[c]["rate_platform_linux"]) * 100
+        raw_matrix[4, col] = float(prof_b[c]["mean_pct_positive"])
+        raw_matrix[5, col] = float(prof_b[c]["mean_review_words"])
         for idx, g in enumerate(key_genres):
-            raw_matrix[6 + idx, 2 + c] = g_b.get(g, [0, 0])[c] * 100
+            raw_matrix[6 + idx, col] = g_b.get(g, [0.0] * k_b)[c] * 100
 
-    # Normalización por fila [0, 1] para colorear el contraste relativo
     norm_matrix = np.zeros_like(raw_matrix)
     for i in range(raw_matrix.shape[0]):
         row = raw_matrix[i]
@@ -197,24 +208,23 @@ def plot_profiles_heatmap():
     cmap = plt.cm.YlGnBu.copy()
     cmap.set_bad(color="#eeeeee")
 
-    fig, ax = plt.subplots(figsize=(9.2, 6.8))
+    fig_w = max(9.2, 2.2 * total_cols)
+    fig, ax = plt.subplots(figsize=(fig_w, 6.8))
     im = ax.imshow(np.ma.masked_invalid(norm_matrix), aspect="auto", cmap=cmap, vmin=0, vmax=1)
 
     col_labels = [
-        f"Modelo A · C0\n(n={prof_a[0]['size']})",
-        f"Modelo A · C1\n(n={prof_a[1]['size']})",
-        f"Modelo B · C0\n(n={prof_b[0]['size']})",
-        f"Modelo B · C1\n(n={prof_b[1]['size']})",
+        *[f"Modelo A · C{c}\n(n={prof_a[c]['size']})" for c in range(k_a)],
+        *[f"Modelo B · C{c}\n(n={prof_b[c]['size']})" for c in range(k_b)],
     ]
-    ax.set_xticks(range(4))
+    ax.set_xticks(range(total_cols))
     ax.set_xticklabels(col_labels, fontweight="bold")
     ax.set_yticks(range(len(row_labels)))
     ax.set_yticklabels(row_labels)
     ax.grid(False)
-    ax.axvline(1.5, color="black", linewidth=2)
+    ax.axvline(k_a - 0.5, color="black", linewidth=2)
 
     for i in range(raw_matrix.shape[0]):
-        for j in range(4):
+        for j in range(total_cols):
             val = raw_matrix[i, j]
             if np.isnan(val):
                 txt = "N/A"
@@ -228,47 +238,52 @@ def plot_profiles_heatmap():
     cbar.set_label("Intensidad relativa por fila (mín -> máx)")
     ax.set_title("Perfil comparado de los clusters: Modelo A (metadatos) vs. Modelo B (+ texto)", pad=12)
     fig.tight_layout()
-    fig.savefig(OUT_DIR / "02_heatmap_perfiles.png")
+    fig.savefig(out_dir / "02_heatmap_perfiles.png")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
 # FIGURA 3: Distribución de precio y antigüedad por cluster (A y B)
 # ---------------------------------------------------------------------------
-def plot_price_age_distributions():
-    meta_by_id, assign_a, assign_b = load_game_level_data()
+def plot_price_age_distributions(processed_dir: Path, models_dir: Path, out_dir: Path):
+    meta_by_id, assign_a, assign_b = load_game_level_data(processed_dir, models_dir)
+    sum_a = read_json(models_dir / "modelo_A/clustering.json")["selected"]
+    sum_b = read_json(models_dir / "modelo_B/clustering.json")["selected"]
+    title_a = f"Modelo A ({ALGO_NAMES.get(sum_a['algorithm'], sum_a['algorithm'])}, k={sum_a['k']})"
+    title_b = f"Modelo B ({ALGO_NAMES.get(sum_b['algorithm'], sum_b['algorithm'])}, k={sum_b['k']})"
 
-    fig, axes = plt.subplots(2, 2, figsize=(10.5, 7.2))
-    models = [("Modelo A (Ward, k=2)", assign_a, 0), ("Modelo B (K-Means, k=2)", assign_b, 1)]
+    fig, axes = plt.subplots(2, 2, figsize=(10.8, 7.2))
+    models = [(title_a, assign_a, 0), (title_b, assign_b, 1)]
 
     for title, assigns, col in models:
-        p0 = [meta_by_id[a]["price_eur"] for a, c in assigns.items() if c == 0]
-        p1 = [meta_by_id[a]["price_eur"] for a, c in assigns.items() if c == 1]
-        a0 = [meta_by_id[a]["age_years"] for a, c in assigns.items() if c == 0]
-        a1 = [meta_by_id[a]["age_years"] for a, c in assigns.items() if c == 1]
+        clusters = sorted(set(assigns.values()))
+        prices = [[meta_by_id[a]["price_eur"] for a, c in assigns.items() if c == cl] for cl in clusters]
+        ages = [[meta_by_id[a]["age_years"] for a, c in assigns.items() if c == cl] for cl in clusters]
+        labels = [f"Cluster {cl}\n(n={len(prices[idx])})" for idx, cl in enumerate(clusters)]
+        colors = [PALETTE[idx % len(PALETTE)] for idx in range(len(clusters))]
 
         bp_p = axes[0, col].boxplot(
-            [p0, p1],
-            tick_labels=[f"Cluster 0\n(n={len(p0)})", f"Cluster 1\n(n={len(p1)})"],
+            prices,
+            tick_labels=labels,
             patch_artist=True,
             showfliers=False,
             widths=0.45,
             medianprops={"color": "black", "linewidth": 2},
         )
-        for patch, color in zip(bp_p["boxes"], PALETTE):
+        for patch, color in zip(bp_p["boxes"], colors):
             patch.set_facecolor(color)
             patch.set_alpha(0.75)
         axes[0, col].set_title(title)
 
         bp_a = axes[1, col].boxplot(
-            [a0, a1],
-            tick_labels=[f"Cluster 0\n(n={len(a0)})", f"Cluster 1\n(n={len(a1)})"],
+            ages,
+            tick_labels=labels,
             patch_artist=True,
             showfliers=False,
             widths=0.45,
             medianprops={"color": "black", "linewidth": 2},
         )
-        for patch, color in zip(bp_a["boxes"], PALETTE):
+        for patch, color in zip(bp_a["boxes"], colors):
             patch.set_facecolor(color)
             patch.set_alpha(0.75)
 
@@ -276,65 +291,65 @@ def plot_price_age_distributions():
     axes[1, 0].set_ylabel("Antigüedad desde lanzamiento (años)")
     fig.suptitle("Distribución de precio y antigüedad por cluster", fontsize=12.5, fontweight="bold")
     fig.tight_layout()
-    fig.savefig(OUT_DIR / "03_precio_antiguedad_clusters.png")
+    fig.savefig(out_dir / "03_precio_antiguedad_clusters.png")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
 # FIGURA 4: Términos TF-IDF más representativos del Modelo B
 # ---------------------------------------------------------------------------
-def plot_tfidf_terms():
-    prof_b = read_csv_rows(PROJECT_ROOT / "modelos/modelo_B/cluster_profiles.csv")
-    fig, axes = plt.subplots(2, 2, figsize=(11.5, 7.5))
+def plot_tfidf_terms(models_dir: Path, out_dir: Path):
+    prof_b = sorted(read_csv_rows(models_dir / "modelo_B/cluster_profiles.csv"), key=lambda r: int(r["cluster"]))
+    k_b = len(prof_b)
+    fig, axes = plt.subplots(2, k_b, figsize=(max(11.5, 5.5 * k_b), 7.5), squeeze=False)
 
-    configs = [
-        (0, "top_review_terms", "Cluster 0 (Acción/Combate) — Reseñas", PALETTE[0], 0, 0),
-        (1, "top_review_terms", "Cluster 1 (Puzles/Casual/Novela) — Reseñas", PALETTE[1], 0, 1),
-        (0, "top_description_terms", "Cluster 0 (Acción/Combate) — Descripción", PALETTE[0], 1, 0),
-        (1, "top_description_terms", "Cluster 1 (Puzles/Casual/Novela) — Descripción", PALETTE[1], 1, 1),
-    ]
-
-    for c_idx, field, title, color, r, c in configs:
-        terms = parse_top_list(prof_b[c_idx][field])[::-1]
-        words = [t[0] for t in terms]
-        weights = [t[1] for t in terms]
-        ax = axes[r, c]
-        ax.barh(words, weights, color=color, alpha=0.85, height=0.68)
-        ax.set_title(title)
-        ax.set_xlabel("Peso TF-IDF medio en el grupo")
-        ax.set_xlim(0, max(weights) * 1.18 if weights else 0.03)
-        for idx, w in enumerate(weights):
-            ax.text(w + max(weights) * 0.02, idx, f"{w:.3f}", va="center", fontsize=8.5)
+    for c_idx, prof in enumerate(prof_b):
+        color = PALETTE[c_idx % len(PALETTE)]
+        n_c = prof["size"]
+        for r_idx, (field, kind) in enumerate([("top_review_terms", "Reseñas"), ("top_description_terms", "Descripción")]):
+            terms = parse_top_list(prof[field])[::-1]
+            words = [t[0] for t in terms]
+            weights = [t[1] for t in terms]
+            ax = axes[r_idx, c_idx]
+            ax.barh(words, weights, color=color, alpha=0.85, height=0.68)
+            ax.set_title(f"Cluster {c_idx} (n={n_c}) — {kind}")
+            ax.set_xlabel("Peso TF-IDF medio en el grupo")
+            max_w = max(weights) if weights else 0.03
+            ax.set_xlim(0, max_w * 1.18)
+            ax.xaxis.set_major_locator(plt.MaxNLocator(5))
+            for idx, w in enumerate(weights):
+                ax.text(w + max_w * 0.02, idx, f"{w:.3f}", va="center", fontsize=8.5)
 
     fig.suptitle("Top 10 términos TF-IDF por grupo en el Modelo B", fontsize=12.5, fontweight="bold")
     fig.tight_layout()
-    fig.savefig(OUT_DIR / "04_tfidf_terminos_modelo_B.png")
+    fig.savefig(out_dir / "04_tfidf_terminos_modelo_B.png")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
 # FIGURA 5: Comparación A_sub vs B (matriz de contingencia y ARI)
 # ---------------------------------------------------------------------------
-def plot_comparison_a_vs_b():
-    rows = read_csv_rows(PROJECT_ROOT / "modelos/comparacion_A_B/crosstab_A_vs_B.csv")
-    with (PROJECT_ROOT / "modelos/comparacion_A_B/comparison.json").open(encoding="utf-8") as f:
-        comp = json.load(f)
+def plot_comparison_a_vs_b(models_dir: Path, out_dir: Path):
+    rows = read_csv_rows(models_dir / "comparacion_A_B/crosstab_A_vs_B.csv")
+    comp = read_json(models_dir / "comparacion_A_B/comparison.json")
 
     data_rows = [r for r in rows if r["cluster_A_sub"] != "total"]
-    mat = np.array([[int(r["B_0"]), int(r["B_1"])] for r in data_rows], dtype=float)
+    b_cols = sorted([k for k in data_rows[0] if k.startswith("B_")], key=lambda x: int(x.split("_")[1]))
+    mat = np.array([[int(r[col]) for col in b_cols] for r in data_rows], dtype=float)
     row_pct = mat / mat.sum(axis=1, keepdims=True) * 100.0
 
-    fig, ax = plt.subplots(figsize=(6.8, 4.8))
+    n_a, n_b = mat.shape
+    fig, ax = plt.subplots(figsize=(max(6.8, 2.8 * n_b), max(4.8, 2.0 * n_a)))
     im = ax.imshow(row_pct, cmap="Blues", vmin=0, vmax=100)
 
-    ax.set_xticks([0, 1])
-    ax.set_xticklabels(["Modelo B · Cluster 0\n(Acción/Combate)", "Modelo B · Cluster 1\n(Puzles/Casual)"], fontweight="bold")
-    ax.set_yticks([0, 1])
-    ax.set_yticklabels(["Modelo A_sub · Cluster 0\n(Antiguos/Baratos)", "Modelo A_sub · Cluster 1\n(Recientes/Caros)"], fontweight="bold")
+    ax.set_xticks(range(n_b))
+    ax.set_xticklabels([f"Modelo B\nCluster {col.split('_')[1]}" for col in b_cols], fontweight="bold")
+    ax.set_yticks(range(n_a))
+    ax.set_yticklabels([f"Modelo A_sub\nCluster {r['cluster_A_sub']}" for r in data_rows], fontweight="bold")
     ax.grid(False)
 
-    for i in range(2):
-        for j in range(2):
+    for i in range(n_a):
+        for j in range(n_b):
             cnt = int(mat[i, j])
             pct = row_pct[i, j]
             color = "white" if pct > 55 else "black"
@@ -345,34 +360,38 @@ def plot_comparison_a_vs_b():
     ari = comp["adjusted_rand_index"]
     ax.set_title(f"Cruce de asignaciones A_sub × B (n={comp['rows_compared']}, ARI = {ari:.4f})", pad=12)
     fig.tight_layout()
-    fig.savefig(OUT_DIR / "05_comparacion_A_vs_B.png")
+    fig.savefig(out_dir / "05_comparacion_A_vs_B.png", bbox_inches="tight")
     plt.close(fig)
 
 
 # ---------------------------------------------------------------------------
 # FIGURA 6: Validación externa (SteamSpy + Metacritic)
 # ---------------------------------------------------------------------------
-def plot_external_validation():
-    ext_rows = read_csv_rows(PROJECT_ROOT / "modelos/validacion_externa/external_dataset.csv")
-    ss_dist = read_csv_rows(PROJECT_ROOT / "modelos/validacion_externa/steamspy_distribution.csv")
-    mc_sum = read_csv_rows(PROJECT_ROOT / "modelos/validacion_externa/metacritic_summary.csv")
+def plot_external_validation(models_dir: Path, out_dir: Path):
+    ext_rows = read_csv_rows(models_dir / "validacion_externa/external_dataset.csv")
+    ss_dist = read_csv_rows(models_dir / "validacion_externa/steamspy_distribution.csv")
+    mc_sum = read_csv_rows(models_dir / "validacion_externa/metacritic_summary.csv")
 
-    fig, axes = plt.subplots(2, 2, figsize=(12, 8.2))
+    fig, axes = plt.subplots(2, 2, figsize=(12.2, 8.2))
 
     # Fila superior: distribución de rangos SteamSpy (todos) para A y B
-    for col, (model_key, title) in enumerate([("modelo_A", "Modelo A — Propietarios SteamSpy (todos)"), ("modelo_B", "Modelo B — Propietarios SteamSpy (todos)")]):
+    for col, (model_key, title) in enumerate([
+        ("modelo_A", "Modelo A — Propietarios SteamSpy (todos)"),
+        ("modelo_B", "Modelo B — Propietarios SteamSpy (todos)"),
+    ]):
         sub = [r for r in ss_dist if r["model"] == model_key and r["scope"] == "all"]
         tiers = sorted({(int(r["tier_rank"]), r["owners_range"]) for r in sub})
+        clusters = sorted({int(r["cluster"]) for r in sub})
         x = np.arange(len(tiers))
-        width = 0.38
+        width = min(0.38, 0.78 / max(1, len(clusters)))
 
-        for c_idx in (0, 1):
+        for idx, c_idx in enumerate(clusters):
             c_map = {r["owners_range"]: float(r["pct_within_cluster"]) for r in sub if int(r["cluster"]) == c_idx}
             vals = [c_map.get(lbl, 0.0) for _, lbl in tiers]
-            offset = -width / 2 if c_idx == 0 else width / 2
-            axes[0, col].bar(x + offset, vals, width=width, color=PALETTE[c_idx], alpha=0.85, label=f"Cluster {c_idx}")
+            offset = (idx - (len(clusters) - 1) / 2.0) * width
+            axes[0, col].bar(x + offset, vals, width=width, color=PALETTE[c_idx % len(PALETTE)], alpha=0.85, label=f"Cluster {c_idx}")
 
-        short_labels = [lbl.replace(",000", "k").replace(" .. ", "-") for _, lbl in tiers]
+        short_labels = [lbl.replace(",000,000", "M").replace(",000", "k").replace(" .. ", "-") for _, lbl in tiers]
         axes[0, col].set_xticks(x)
         axes[0, col].set_xticklabels(short_labels, rotation=45, ha="right", fontsize=8)
         axes[0, col].set_title(title)
@@ -380,62 +399,86 @@ def plot_external_validation():
         axes[0, col].legend(frameon=True)
 
     # Fila inferior izquierda: Cobertura Metacritic (%) en A y B
-    labels_cov = ["Modelo A\nCluster 0", "Modelo A\nCluster 1", "Modelo B\nCluster 0", "Modelo B\nCluster 1"]
-    cov_vals = []
-    for m_key, c_idx in [("modelo_A", 0), ("modelo_A", 1), ("modelo_B", 0), ("modelo_B", 1)]:
-        row = next(r for r in mc_sum if r["model"] == m_key and int(r["cluster"]) == c_idx)
-        cov_vals.append(float(row["coverage_pct"]))
+    mc_a = sorted([r for r in mc_sum if r["model"] == "modelo_A"], key=lambda r: int(r["cluster"]))
+    mc_b = sorted([r for r in mc_sum if r["model"] == "modelo_B"], key=lambda r: int(r["cluster"]))
+    labels_cov = [
+        *[f"Mod. A\nC{r['cluster']}" for r in mc_a],
+        *[f"Mod. B\nC{r['cluster']}" for r in mc_b],
+    ]
+    cov_vals = [float(r["coverage_pct"]) for r in (*mc_a, *mc_b)]
+    cov_colors = [
+        *[PALETTE[int(r["cluster"]) % len(PALETTE)] for r in mc_a],
+        *[PALETTE[int(r["cluster"]) % len(PALETTE)] for r in mc_b],
+    ]
 
-    bars = axes[1, 0].bar(labels_cov, cov_vals, color=[PALETTE[0], PALETTE[1], PALETTE[0], PALETTE[1]], alpha=0.85, width=0.52)
-    axes[1, 0].axvline(1.5, color="gray", linestyle=":", linewidth=1.2)
+    bars = axes[1, 0].bar(labels_cov, cov_vals, color=cov_colors, alpha=0.85, width=0.52)
+    axes[1, 0].axvline(len(mc_a) - 0.5, color="gray", linestyle=":", linewidth=1.2)
     axes[1, 0].set_ylabel("% juegos con nota en Metacritic")
     axes[1, 0].set_title("Cobertura de crítica (Metacritic) por cluster")
-    axes[1, 0].set_ylim(0, max(cov_vals) * 1.22)
+    axes[1, 0].set_ylim(0, max(cov_vals) * 1.22 if cov_vals else 100)
     for bar, v in zip(bars, cov_vals):
         axes[1, 0].text(bar.get_x() + bar.get_width() / 2, v + 0.6, f"{v:.1f}%", ha="center", va="bottom", fontweight="bold", fontsize=9)
 
     # Fila inferior derecha: Boxplot puntuaciones Metacritic
-    mc_groups = [
-        [float(r["metacritic"]) for r in ext_rows if r["cluster_A"] == "0" and r["metacritic"]],
-        [float(r["metacritic"]) for r in ext_rows if r["cluster_A"] == "1" and r["metacritic"]],
-        [float(r["metacritic"]) for r in ext_rows if r["cluster_B"] == "0" and r["metacritic"]],
-        [float(r["metacritic"]) for r in ext_rows if r["cluster_B"] == "1" and r["metacritic"]],
-    ]
+    mc_groups, bp_labels, bp_colors = [], [], []
+    for r in mc_a:
+        c_str = str(r["cluster"])
+        vals = [float(x["metacritic"]) for x in ext_rows if str(x["cluster_A"]) == c_str and x["metacritic"]]
+        mc_groups.append(vals)
+        bp_labels.append(f"Mod. A · C{c_str}\n(n={len(vals)})")
+        bp_colors.append(PALETTE[int(c_str) % len(PALETTE)])
+    for r in mc_b:
+        c_str = str(r["cluster"])
+        vals = [float(x["metacritic"]) for x in ext_rows if str(x["cluster_B"]) == c_str and x["metacritic"]]
+        mc_groups.append(vals)
+        bp_labels.append(f"Mod. B · C{c_str}\n(n={len(vals)})")
+        bp_colors.append(PALETTE[int(c_str) % len(PALETTE)])
+
     bp = axes[1, 1].boxplot(
         mc_groups,
-        tick_labels=[
-            f"Mod. A · C0\n(n={len(mc_groups[0])})",
-            f"Mod. A · C1\n(n={len(mc_groups[1])})",
-            f"Mod. B · C0\n(n={len(mc_groups[2])})",
-            f"Mod. B · C1\n(n={len(mc_groups[3])})",
-        ],
+        tick_labels=bp_labels,
         patch_artist=True,
         widths=0.48,
         medianprops={"color": "black", "linewidth": 2},
     )
-    for patch, color in zip(bp["boxes"], [PALETTE[0], PALETTE[1], PALETTE[0], PALETTE[1]]):
+    for patch, color in zip(bp["boxes"], bp_colors):
         patch.set_facecolor(color)
         patch.set_alpha(0.75)
-    axes[1, 1].axvline(2.5, color="gray", linestyle=":", linewidth=1.2)
+    axes[1, 1].axvline(len(mc_a) + 0.5, color="gray", linestyle=":", linewidth=1.2)
     axes[1, 1].set_ylabel("Puntuación Metacritic (0–100)")
     axes[1, 1].set_title("Distribución de notas de Metacritic (subconjunto con nota)")
 
     fig.suptitle("Validación externa: popularidad comercial (SteamSpy) y crítica (Metacritic)", fontsize=13, fontweight="bold")
     fig.tight_layout()
-    fig.savefig(OUT_DIR / "06_validacion_externa.png")
+    fig.savefig(out_dir / "06_validacion_externa.png")
     plt.close(fig)
 
 
 def main():
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    plot_model_selection()
-    plot_profiles_heatmap()
-    plot_price_age_distributions()
-    plot_tfidf_terms()
-    plot_comparison_a_vs_b()
-    plot_external_validation()
-    print(f"Figuras generadas en {OUT_DIR.resolve()}:")
-    for path in sorted(OUT_DIR.glob("*.png")):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", choices=DATASETS, default="4k",
+                        help="Dataset para el que generar las figuras (2k o 4k; por defecto: 4k).")
+    parser.add_argument("--processed-dir", type=Path, default=None,
+                        help="Directorio procesado base (por defecto: data/processed/<dataset>).")
+    parser.add_argument("--models-dir", type=Path, default=None,
+                        help="Directorio de modelos base (por defecto: modelos/<dataset>).")
+    parser.add_argument("--output-dir", type=Path, default=None,
+                        help="Directorio de figuras (por defecto: modelos/<dataset>/figuras).")
+    args = parser.parse_args()
+
+    processed_dir = args.processed_dir or (PROJECT_ROOT / "data" / "processed" / args.dataset)
+    models_dir = args.models_dir or (PROJECT_ROOT / "modelos" / args.dataset)
+    out_dir = args.output_dir or (models_dir / "figuras")
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    plot_model_selection(models_dir, out_dir)
+    plot_profiles_heatmap(processed_dir, models_dir, out_dir)
+    plot_price_age_distributions(processed_dir, models_dir, out_dir)
+    plot_tfidf_terms(models_dir, out_dir)
+    plot_comparison_a_vs_b(models_dir, out_dir)
+    plot_external_validation(models_dir, out_dir)
+    print(f"Figuras ({args.dataset}) generadas en {out_dir.resolve()}:")
+    for path in sorted(out_dir.glob("*.png")):
         print(f"  - {path.name}")
 
 

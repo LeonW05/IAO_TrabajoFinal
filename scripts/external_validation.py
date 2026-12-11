@@ -18,12 +18,8 @@ import numpy as np
 from scipy import stats
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SAMPLE = PROJECT_ROOT / "data" / "interim" / "final_sample.csv"
+DATASETS = ("2k", "4k")
 DEFAULT_RAW_DIR = PROJECT_ROOT / "data" / "raw"
-DEFAULT_MODEL_A = PROJECT_ROOT / "modelos" / "modelo_A" / "cluster_assignments.csv"
-DEFAULT_MODEL_A_SUB = PROJECT_ROOT / "modelos" / "comparacion_A_B" / "A_sub_assignments.csv"
-DEFAULT_MODEL_B = PROJECT_ROOT / "modelos" / "modelo_B" / "cluster_assignments.csv"
-DEFAULT_OUTPUT = PROJECT_ROOT / "modelos" / "validacion_externa"
 
 OWNERS_RE = re.compile(r"^\s*([\d,]+)\s*\.\.\s*([\d,]+)\s*$")
 
@@ -286,21 +282,30 @@ def evaluate_model(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sample", type=Path, default=DEFAULT_SAMPLE)
+    parser.add_argument("--dataset", choices=DATASETS, default="4k",
+                        help="Dataset a validar (2k o 4k; por defecto: 4k).")
+    parser.add_argument("--sample", type=Path, default=None)
     parser.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR)
-    parser.add_argument("--model-a", type=Path, default=DEFAULT_MODEL_A)
-    parser.add_argument("--model-a-sub", type=Path, default=DEFAULT_MODEL_A_SUB)
-    parser.add_argument("--model-b", type=Path, default=DEFAULT_MODEL_B)
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--model-a", type=Path, default=None)
+    parser.add_argument("--model-a-sub", type=Path, default=None)
+    parser.add_argument("--model-b", type=Path, default=None)
+    parser.add_argument("--output-dir", type=Path, default=None)
     args = parser.parse_args()
 
+    base_models = PROJECT_ROOT / "modelos" / args.dataset
+    sample_path = args.sample or (PROJECT_ROOT / "data" / "interim" / args.dataset / "final_sample.csv")
+    model_a_path = args.model_a or (base_models / "modelo_A" / "cluster_assignments.csv")
+    model_a_sub_path = args.model_a_sub or (base_models / "comparacion_A_B" / "A_sub_assignments.csv")
+    model_b_path = args.model_b or (base_models / "modelo_B" / "cluster_assignments.csv")
+    output_dir = args.output_dir or (base_models / "validacion_externa")
+
     try:
-        sample_data = read_sample_metacritic(args.sample)
+        sample_data = read_sample_metacritic(sample_path)
         steamspy_data = read_steamspy(args.raw_dir, set(sample_data))
         models = {
-            "modelo_A": read_assignments(args.model_a),
-            "modelo_A_sub": read_assignments(args.model_a_sub),
-            "modelo_B": read_assignments(args.model_b),
+            "modelo_A": read_assignments(model_a_path),
+            "modelo_A_sub": read_assignments(model_a_sub_path),
+            "modelo_B": read_assignments(model_b_path),
         }
     except (OSError, ValueError) as error:
         parser.exit(1, f"Error: {error}\n")
@@ -317,7 +322,7 @@ def main():
         parser.exit(1, "Error: no se encontraron rangos de propietarios válidos en steamspy*.jsonl.\n")
     tier_to_rank = {label: idx for idx, (_, _, label) in enumerate(tier_order)}
 
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     # Dataset cruzado para figuras y auditoría
     merged_rows = []
@@ -341,7 +346,7 @@ def main():
         })
 
     write_csv(
-        args.output_dir / "external_dataset.csv",
+        output_dir / "external_dataset.csv",
         list(merged_rows[0].keys()),
         merged_rows,
     )
@@ -358,17 +363,17 @@ def main():
         all_tests[model_name] = tests
 
     write_csv(
-        args.output_dir / "metacritic_summary.csv",
+        output_dir / "metacritic_summary.csv",
         list(all_mc_rows[0].keys()),
         all_mc_rows,
     )
     write_csv(
-        args.output_dir / "steamspy_summary.csv",
+        output_dir / "steamspy_summary.csv",
         list(all_ss_summary[0].keys()),
         all_ss_summary,
     )
     write_csv(
-        args.output_dir / "steamspy_distribution.csv",
+        output_dir / "steamspy_distribution.csv",
         list(all_ss_dist[0].keys()),
         all_ss_dist,
     )
@@ -378,6 +383,7 @@ def main():
     n_ss_total = sum(1 for v in steamspy_data.values() if v["owners_parsed"] is not None)
 
     summary = {
+        "dataset": args.dataset,
         "sample_rows": n_sample,
         "metacritic_coverage_global": {
             "count": n_mc_total,
@@ -394,12 +400,12 @@ def main():
         ),
         "tests": all_tests,
     }
-    with (args.output_dir / "validation_summary.json").open("w", encoding="utf-8") as f:
+    with (output_dir / "validation_summary.json").open("w", encoding="utf-8") as f:
         json.dump(summary, f, ensure_ascii=False, indent=2)
         f.write("\n")
 
     # Reporte legible por consola
-    print(f"Muestra total: {n_sample}")
+    print(f"Dataset: {args.dataset} | Muestra total: {n_sample}")
     print(f"Cobertura Metacritic: {n_mc_total}/{n_sample} ({100.0 * n_mc_total / n_sample:.1f}%)")
     print(f"Cobertura SteamSpy:   {n_ss_total}/{n_sample} ({100.0 * n_ss_total / n_sample:.1f}%)\n")
 
@@ -435,7 +441,7 @@ def main():
             print(f"  Test SteamSpy ({scope}) -> ordinal MW-U p={fmt(p_ord, 4)}, r={fmt(r_ord, 3)}")
         print()
 
-    print(f"Resultados guardados en: {args.output_dir.resolve()}")
+    print(f"Resultados guardados en: {output_dir.resolve()}")
 
 
 if __name__ == "__main__":

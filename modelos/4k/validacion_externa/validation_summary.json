@@ -1,0 +1,176 @@
+{
+  "dataset": "4k",
+  "sample_rows": 4365,
+  "metacritic_coverage_global": {
+    "count": 742,
+    "pct": 17.0
+  },
+  "steamspy_coverage_global": {
+    "count": 4365,
+    "pct": 100.0
+  },
+  "steamspy_tiers_ordered": [
+    "0 .. 20,000",
+    "20,000 .. 50,000",
+    "50,000 .. 100,000",
+    "100,000 .. 200,000",
+    "200,000 .. 500,000",
+    "500,000 .. 1,000,000",
+    "1,000,000 .. 2,000,000",
+    "2,000,000 .. 5,000,000",
+    "5,000,000 .. 10,000,000",
+    "10,000,000 .. 20,000,000",
+    "20,000,000 .. 50,000,000",
+    "50,000,000 .. 100,000,000"
+  ],
+  "note": "Metacritic y SteamSpy no intervienen en el clustering. Los rangos de SteamSpy se analizan como categorías ordinales estimadas, no como cifras exactas de ventas.",
+  "tests": {
+    "modelo_A": {
+      "metacritic": {
+        "coverage_chi2": {
+          "test": "chi2",
+          "statistic": 81.72295792166776,
+          "p_value": 1.5656420872415821e-19,
+          "dof": 1
+        },
+        "score_comparison": {
+          "test": "mannwhitneyu",
+          "statistic": 88290.0,
+          "p_value": 8.481993664064626e-14,
+          "rank_biserial_r": 0.3209946735292357,
+          "direction_note": "r > 0 implica valores mayores en cluster 0 que en cluster 1"
+        }
+      },
+      "steamspy": {
+        "all": {
+          "ordinal_tier_comparison": {
+            "test": "mannwhitneyu",
+            "statistic": 1582847.5,
+            "p_value": 7.078015698124533e-82,
+            "rank_biserial_r": -0.3237463107939291,
+            "direction_note": "r > 0 implica valores mayores en cluster 0 que en cluster 1"
+          },
+          "distribution_chi2": {
+            "test": "chi2",
+            "statistic": 499.3969994033787,
+            "p_value": 4.312213532062003e-100,
+            "dof": 11
+          }
+        },
+        "with_metacritic": {
+          "ordinal_tier_comparison": {
+            "test": "mannwhitneyu",
+            "statistic": 62070.5,
+            "p_value": 0.09464567014563782,
+            "rank_biserial_r": -0.07130139445807648,
+            "direction_note": "r > 0 implica valores mayores en cluster 0 que en cluster 1"
+          },
+          "distribution_chi2": {
+            "test": "chi2",
+            "statistic": 48.65901802560814,
+            "p_value": 1.0888304900506845e-06,
+            "dof": 11
+          }
+        }
+      }
+    },
+    "modelo_A_sub": {
+      "metacritic": {
+        "coverage_chi2": {
+          "test": "chi2",
+          "statistic": 79.03058570829901,
+          "p_value": 6.115576693867023e-19,
+          "dof": 1
+        },
+        "score_comparison": {
+          "test": "mannwhitneyu",
+          "statistic": 88290.0,
+          "p_value": 8.481993664064626e-14,
+          "rank_biserial_r": 0.3209946735292357,
+          "direction_note": "r > 0 implica valores mayores en cluster 0 que en cluster 1"
+        }
+      },
+      "steamspy": {
+        "all": {
+          "ordinal_tier_comparison": {
+            "test": "mannwhitneyu",
+            "statistic": 1498783.0,
+            "p_value": 4.696866644137745e-78,
+            "rank_biserial_r": -0.3210754381260238,
+            "direction_note": "r > 0 implica valores mayores en cluster 0 que en cluster 1"
+          },
+          "distribution_chi2": {
+            "test": "chi2",
+            "statistic": 480.2422594886026,
+            "p_value": 5.223715814730649e-96,
+            "dof": 11
+          }
+        },
+        "with_metacritic": {
+          "ordinal_tier_comparison": {
+            "test": "mannwhitneyu",
+            "statistic": 62070.5,
+            "p_value": 0.09464567014563782,
+            "rank_biserial_r": -0.07130139445807648,
+            "direction_note": "r > 0 implica valores mayores en cluster 0 que en cluster 1"
+          },
+          "distribution_chi2": {
+            "test": "chi2",
+            "statistic": 48.65901802560814,
+            "p_value": 1.0888304900506845e-06,
+            "dof": 11
+          }
+        }
+      }
+    },
+    "modelo_B": {
+      "metacritic": {
+        "coverage_chi2": {
+          "test": "chi2",
+          "statistic": 294.48371625172433,
+          "p_value": 5.243490423214283e-66,
+          "dof": 1
+        },
+        "score_comparison": {
+          "test": "mannwhitneyu",
+          "statistic": 46108.5,
+          "p_value": 0.154133844857563,
+          "rank_biserial_r": 0.0765845173190749,
+          "direction_note": "r > 0 implica valores mayores en cluster 0 que en cluster 1"
+        }
+      },
+      "steamspy": {
+        "all": {
+          "ordinal_tier_comparison": {
+            "test": "mannwhitneyu",
+            "statistic": 3141753.0,
+            "p_value": 1.1806114207550576e-123,
+            "rank_biserial_r": 0.40313832851738884,
+            "direction_note": "r > 0 implica valores mayores en cluster 0 que en cluster 1"
+          },
+          "distribution_chi2": {
+            "test": "chi2",
+            "statistic": 582.7518999035451,
+            "p_value": 6.838386647444159e-118,
+            "dof": 11
+          }
+        },
+        "with_metacritic": {
+          "ordinal_tier_comparison": {
+            "test": "mannwhitneyu",
+            "statistic": 61168.5,
+            "p_value": 9.28196722083997e-16,
+            "rank_biserial_r": 0.42821952671702257,
+            "direction_note": "r > 0 implica valores mayores en cluster 0 que en cluster 1"
+          },
+          "distribution_chi2": {
+            "test": "chi2",
+            "statistic": 72.74818824110284,
+            "p_value": 3.6576152762630746e-11,
+            "dof": 11
+          }
+        }
+      }
+    }
+  }
+}

@@ -14,9 +14,7 @@ from pathlib import Path
 from sklearn.metrics import adjusted_rand_score
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_A = PROJECT_ROOT / "modelos/modelo_A/cluster_assignments.csv"
-DEFAULT_B = PROJECT_ROOT / "modelos/modelo_B/cluster_assignments.csv"
-DEFAULT_OUTPUT = PROJECT_ROOT / "modelos/comparacion_A_B"
+DATASETS = ("2k", "4k")
 
 
 def read_assignments(path, model_name):
@@ -102,25 +100,31 @@ def compare(assignments_a, assignments_b):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model-a", type=Path, default=DEFAULT_A,
-                        help=f"Asignaciones de A (por defecto: {DEFAULT_A}).")
-    parser.add_argument("--model-b", type=Path, default=DEFAULT_B,
-                        help=f"Asignaciones de B (por defecto: {DEFAULT_B}).")
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT,
-                        help=f"Directorio de resultados (por defecto: {DEFAULT_OUTPUT}).")
+    parser.add_argument("--dataset", choices=DATASETS, default="4k",
+                        help="Dataset a comparar (2k o 4k; por defecto: 4k).")
+    parser.add_argument("--model-a", type=Path, default=None,
+                        help="Asignaciones de A (por defecto: modelos/<dataset>/modelo_A/cluster_assignments.csv).")
+    parser.add_argument("--model-b", type=Path, default=None,
+                        help="Asignaciones de B (por defecto: modelos/<dataset>/modelo_B/cluster_assignments.csv).")
+    parser.add_argument("--output-dir", type=Path, default=None,
+                        help="Directorio de resultados (por defecto: modelos/<dataset>/comparacion_A_B).")
     args = parser.parse_args()
+    base_models = PROJECT_ROOT / "modelos" / args.dataset
+    model_a_path = args.model_a or (base_models / "modelo_A" / "cluster_assignments.csv")
+    model_b_path = args.model_b or (base_models / "modelo_B" / "cluster_assignments.csv")
+    output_dir = args.output_dir or (base_models / "comparacion_A_B")
 
     try:
-        assignments_a = read_assignments(args.model_a, "A")
-        assignments_b = read_assignments(args.model_b, "B")
+        assignments_a = read_assignments(model_a_path, "A")
+        assignments_b = read_assignments(model_b_path, "B")
         (common_ids, a_sub, b_sub, labels_a, labels_b,
          table, ari, extra_a) = compare(assignments_a, assignments_b)
 
-        args.output_dir.mkdir(parents=True, exist_ok=True)
-        a_sub_path = args.output_dir / "A_sub_assignments.csv"
-        comparison_path = args.output_dir / "comparison_assignments.csv"
-        crosstab_path = args.output_dir / "crosstab_A_vs_B.csv"
-        summary_path = args.output_dir / "comparison.json"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        a_sub_path = output_dir / "A_sub_assignments.csv"
+        comparison_path = output_dir / "comparison_assignments.csv"
+        crosstab_path = output_dir / "crosstab_A_vs_B.csv"
+        summary_path = output_dir / "comparison.json"
 
         write_csv(a_sub_path, ["appid", "cluster"], [
             {"appid": appid, "cluster": a_sub[appid]} for appid in common_ids
@@ -146,8 +150,9 @@ def main():
         }])
 
         summary = {
-            "model_a_path": str(args.model_a.resolve()),
-            "model_b_path": str(args.model_b.resolve()),
+            "dataset": args.dataset,
+            "model_a_path": str(model_a_path.resolve()),
+            "model_b_path": str(model_b_path.resolve()),
             "rows_model_a": len(assignments_a),
             "rows_model_b": len(assignments_b),
             "rows_compared": len(common_ids),
@@ -168,10 +173,11 @@ def main():
     except (OSError, ValueError) as error:
         parser.exit(1, f"Error: {error}\n")
 
+    print(f"Dataset: {args.dataset}")
     print(f"Juegos comparados: {len(common_ids)}")
     print(f"Juegos de A excluidos por no estar en B: {len(extra_a)}")
     print(f"ARI (A_sub vs B): {ari:.6f}")
-    print(f"Resultados en {args.output_dir.resolve()}")
+    print(f"Resultados en {output_dir.resolve()}")
 
 
 if __name__ == "__main__":

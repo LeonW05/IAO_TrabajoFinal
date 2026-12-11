@@ -19,8 +19,7 @@ from sklearn.metrics import adjusted_rand_score, davies_bouldin_score, silhouett
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DIR = PROJECT_ROOT / "data/processed/modelo_A"
-DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "modelos/modelo_A"
+DATASETS = ("2k", "4k")
 SEED = 20261109
 ALGORITHMS = ("kmeans", "agglomerative")
 ALGORITHM_RANK = {algorithm: rank for rank, algorithm in enumerate(ALGORITHMS)}
@@ -333,9 +332,14 @@ def print_report(results, selected, output_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--features", type=Path, default=DEFAULT_DIR / "features.csv")
-    parser.add_argument("--preprocessing", type=Path, default=DEFAULT_DIR / "preprocessing.json")
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
+    parser.add_argument("--dataset", choices=DATASETS, default="4k",
+                        help="Dataset a agrupar (2k o 4k; por defecto: 4k).")
+    parser.add_argument("--features", type=Path, default=None,
+                        help="Ruta a features.csv (por defecto: data/processed/<dataset>/modelo_A/features.csv).")
+    parser.add_argument("--preprocessing", type=Path, default=None,
+                        help="Ruta a preprocessing.json (por defecto: data/processed/<dataset>/modelo_A/preprocessing.json).")
+    parser.add_argument("--output-dir", type=Path, default=None,
+                        help="Directorio de salida (por defecto: modelos/<dataset>/modelo_A).")
     parser.add_argument("--k-min", type=int, default=2)
     parser.add_argument("--k-max", type=int, default=10)
     parser.add_argument(
@@ -345,12 +349,16 @@ def main():
     )
 
     args = parser.parse_args()
+    default_in = PROJECT_ROOT / "data" / "processed" / args.dataset / "modelo_A"
+    features_path = args.features or (default_in / "features.csv")
+    preprocessing_path = args.preprocessing or (default_in / "preprocessing.json")
+    output_dir = args.output_dir or (PROJECT_ROOT / "modelos" / args.dataset / "modelo_A")
     try:
         if args.k_min < 2 or args.k_max < args.k_min:
             raise ValueError("El rango de grupos debe cumplir 2 <= k-min <= k-max.")
         if len(set(args.seeds)) != len(args.seeds):
             raise ValueError("Las cinco semillas deben ser distintas.")
-        appids, raw_matrix, feature_columns, config = read_inputs(args.features, args.preprocessing)
+        appids, raw_matrix, feature_columns, config = read_inputs(features_path, preprocessing_path)
         if args.k_max >= len(appids):
             raise ValueError(
                 f"k-max={args.k_max} no cabe en una muestra de {len(appids)} juegos."
@@ -414,12 +422,12 @@ def main():
 
         profiles = build_profiles(matrix, labels, feature_columns, config, selected["k"])
         save_outputs(
-            args.output_dir, args.features, args.preprocessing, appids, results, selected,
+            output_dir, features_path, preprocessing_path, appids, results, selected,
             labels, profiles, k_values, len(feature_columns), args.seeds, best_model,
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"Error: {error}\n")
-    print_report(results, selected, args.output_dir)
+    print_report(results, selected, output_dir)
 
 
 if __name__ == "__main__":

@@ -55,7 +55,8 @@ Permite cambiar las rutas con `--sample`, `--raw-dir`, `--reviews` y `--output-d
 
 ## Resultado de la preparación
 
-Ejecutado sobre la muestra final: **1.942 juegos y 187 variables** (85 de metadatos, 50 SVD de reseñas, 50 SVD de descripción y 2 estadísticas de reseña). Se usan 169.570 reseñas únicas tras eliminar 209 duplicados exactos. La SVD explica el 15,5 % de la varianza de las reseñas y el 10,1 % de las descripciones; cada bloque se escala a la misma varianza total que los metadatos (7,63) y el bloque de estadísticas lleva peso 0,5.
+- **Dataset `4k`:** **4.236 de 4.365 juegos** (129 excluidos con `<10` reseñas) y **188 variables** (86 de metadatos, 50 SVD de reseñas, 50 SVD de descripción y 2 estadísticas de reseña). Se usan **370.962 reseñas únicas** tras eliminar 442 duplicados exactos. La SVD explica el 14,2 % de la varianza de las reseñas y el 8,0 % de las descripciones; cada bloque principal se escala a la varianza de los metadatos (7,67) y el bloque de estadísticas lleva peso 0,5 (varianza 1,92).
+- **Dataset `2k` (congelado):** **1.942 de 2.000 juegos** y **187 variables** (169.570 reseñas únicas; SVD 15,5 % reseñas y 10,1 % descripciones).
 
 El TF-IDF de reseñas se calcula a nivel de juego para evitar que el vocabulario genérico de sentimiento domine el bloque. Con la media de vectores por reseña, 740 términos ubicuos concentraban el 45,7 % del peso; al agregar las reseñas en un documento por juego, `max_df=0,5` elimina esos términos y el vocabulario resultante es temático (`puzzles`, `boss`, `weapons`, `horror`, `strategy`, `multiplayer`).
 
@@ -79,11 +80,22 @@ Admite `--features`, `--preprocessing` y `--output-dir`, además de `--tfidf-rev
 
 ## Resultado del clustering
 
-Seleccionado **K-Means con k=2**: silhouette 0,0542, Davies-Bouldin 4,095 y ARI medio 0,963 entre semillas. Ward obtiene peores métricas en todos los `k` (silhouette máxima 0,0392 con k=2), así que se guarda `modelo_B.pkl`.
+### Dataset `4k` (4.236 juegos, 188 variables)
+
+Seleccionado **K-Means con `k=2`**: silhouette `0,0547`, Davies-Bouldin `4,048` y **ARI medio `0,990`** entre semillas (se guarda `modelos/4k/modelo_B/modelo_B.pkl`).
+
+| Grupo | n | Precio | Edad | % positivas | Palabras/reseña | Términos de reseñas |
+|---|---:|---:|---:|---:|---:|---|
+| 0 — acción/combate/RPG | 2.206 (52,1 %) | 19,2 € | 6,7 años | 78,6 % | 160 | `weapons`, `boss`, `attack`, `damage`, `weapon`, `ai` |
+| 1 — puzles/casual/horror/novela | 2.030 (47,9 %) | 8,5 € | 5,1 años | 83,4 % | 89 | `puzzles`, `puzzle`, `scenes`, `horror`, `relaxing`, `novel` |
+
+### Dataset `2k` congelado (1.942 juegos, 187 variables)
+
+Seleccionado **K-Means con `k=2`**: silhouette `0,0542`, Davies-Bouldin `4,095` y ARI medio `0,963` entre semillas (`modelos/2k/modelo_B/modelo_B.pkl`).
 
 | Grupo | n | Precio | Edad | % positivas | Palabras/reseña | Términos de reseñas |
 |---|---:|---:|---:|---:|---:|---|
 | 0 — acción/combate | 1.043 (53,7 %) | 19,3 € | 6,7 años | 80,2 % | 162 | `boss`, `weapons`, `attack`, `damage`, `battle` |
 | 1 — puzles/horror/novela | 899 (46,3 %) | 7,5 € | 5,1 años | 81,4 % | 85 | `puzzles`, `scenes`, `horror`, `relaxing`, `novel` |
 
-El grupo 0 se asocia a Indie/Action/Adventure/RPG y el grupo 1 a Indie/Casual/Simulation. La separación es débil (silhouette 0,054), coherente con el análisis de features: metadatos solos alcanzan 0,1155 y añadir texto la reduce. La estructura débil es un resultado real, no un defecto de la representación.
+Los dos perfiles semánticos se replican con total consistencia al pasar de `2k` a `4k` (aumentando incluso la estabilidad entre semillas de `0,963` a `0,990`), y el ARI frente a `A_sub` sigue siendo prácticamente nulo (`0,0049` en `4k` vs. `-0,0018` en `2k`).

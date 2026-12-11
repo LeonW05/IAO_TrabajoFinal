@@ -69,13 +69,10 @@ completa.
 Después de fijar `data/interim/final_sample.csv`:
 
 ```bash
-.venv/bin/python scripts/modelo_A/prepare_features.py
+.venv/bin/python scripts/modelo_A/prepare_features.py --dataset 4k
 ```
 
-Permite cambiar las rutas con `--sample`, `--raw-dir` y `--output-dir`, y la
-fecha con `--reference-date AAAA-MM-DD` (por defecto, `2026-11-21`). Los archivos
-de salida se sobrescriben al volver a ejecutarlo; la muestra y los JSONL
-originales no se modifican.
+Admite `--dataset {2k,4k}` (por defecto `4k`, que lee `data/interim/<dataset>/final_sample.csv` y escribe en `data/processed/<dataset>/modelo_A/`, con fecha de referencia predeterminada `2026-11-21` en `2k` y `2026-11-28` en `4k`), además de `--sample`, `--raw-dir`, `--output-dir` y `--reference-date`. Los archivos de salida se sobrescriben al volver a ejecutarlo; la muestra y los JSONL originales no se modifican.
 
 ## Script `cluster_metadata.py`
 
@@ -127,18 +124,24 @@ cinco semillas para K-Means; la primera produce las métricas y las asignaciones
 que se guardan. El ARI medio se reporta en `clustering_metrics.csv` y no afecta
 la selección del algoritmo ni de k.
 
-## Resultado sobre la muestra final
+## Resultados
 
-Ejecutado sobre 2.000 juegos y 85 variables. Se eligió **Ward con k=2**
-(silhouette 0,1527; Davies-Bouldin 2,6188).
+### Dataset `4k` (4.365 juegos, 86 variables)
+
+Se eligió **K-Means con `k=2`** (silhouette `0,1120`; Davies-Bouldin `2,5669`; ARI medio `1,000` entre las 5 semillas), por lo que se persiste `modelos/4k/modelo_A/modelo_A.pkl`.
+
+| Grupo | Juegos | Peso | Precio medio | Antigüedad media |
+|---|---:|---:|---:|---:|
+| 0 — recientes/caros | 2.469 | 56,6 % | 17,98 EUR | 2,98 años |
+| 1 — veteranos/económicos | 1.896 | 43,4 % | 8,74 EUR | 9,60 años |
+
+### Dataset `2k` congelado (2.000 juegos, 85 variables)
+
+Se eligió **Ward con `k=2`** (silhouette `0,1527`; Davies-Bouldin `2,6188`).
 
 | Grupo | Juegos | Peso | Precio medio | Antigüedad media |
 |---|---:|---:|---:|---:|
 | 0 | 1.578 | 78,9 % | 12,61 EUR | 6,96 años |
 | 1 | 422 | 21,1 % | 17,71 EUR | 1,89 años |
 
-El grupo 0 reúne juegos más baratos y antiguos; el grupo 1, juegos más caros
-y recientes. La estabilidad de K-Means es alta para k=2 (ARI 1,000), aunque
-Ward obtiene mejor silhouette. Como se seleccionó Ward, no se genera un
-`.pkl` asignable. El script lo persistirá automáticamente si K-Means resulta
-seleccionado en otra ejecución.
+En ambas muestras los metadatos separan el catálogo según ciclo de vida y precio, pero al duplicar el tamaño a `4k` K-Means supera claramente a Ward, logra estabilidad perfecta (`ARI = 1,000`), equilibra los tamaños de grupo y permite guardar `modelo_A.pkl`.

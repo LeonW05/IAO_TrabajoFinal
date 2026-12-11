@@ -7,22 +7,24 @@ estructurales y de texto.
 
 ## Estado actual
 
-- Listado oficial de **199.314 juegos** obtenido con `IStoreService/GetAppList`.
-- **19.236** juegos con `appdetails` descargados.
-- **2.075 aptos** tras aplicar los filtros (10,8 %).
-- **Dataset final:** 2.000 juegos elegibles seleccionados al azar con semilla
-`20261109`; no se filtra por Metacritic.
-- **Modelo A:** clustering con metadatos ejecutado sobre la muestra final
-(Ward, k=2).
-- **Modelo B:** features de metadatos y texto y clustering ejecutados sobre
-1.942 juegos (K-Means, k=2).
-- **Comparación A × B:** 1.942 juegos alineados, ARI `-0,0018`.
-- **Validación externa:** SteamSpy descargado para los 2.000 appids (100 %)
-  y cruzado junto con Metacritic (16,9 % de cobertura) con los clusters de A,
-  `A_sub` y B en `modelos/validacion_externa/`.
+Los resultados se organizan en subcarpetas paralelas **`2k/`** (muestra inicial congelada de 2.000 juegos) y **`4k/`** (dataset ampliado con los 4.365 juegos elegibles completos):
 
-La muestra final está fijada y los Modelos A y B ya están ejecutados. La
-descarga de `appdetails` no continúa salvo que se quiera ampliar la muestra.
+- Listado oficial de **199.314 juegos** obtenido con `IStoreService/GetAppList`.
+- **40.134** juegos únicos con `appdetails` resumidos en `data/processed/appdetails_summary.csv`.
+- **4.365 aptos** tras aplicar los filtros (10,9 %).
+- **Datasets paralelos (`--dataset {2k,4k}`, por defecto `4k`):**
+  - **`2k` (`data/interim/2k/final_sample.csv`):** 2.000 juegos seleccionados al azar con semilla `20261109`.
+  - **`4k` (`data/interim/4k/final_sample.csv`):** los **4.365 juegos elegibles** completos (superconjunto estricto de `2k`, sin filtrar por Metacritic).
+- **Modelo A (metadatos):**
+  - `2k`: Ward, `k=2` (2.000 juegos, 85 variables; silhouette `0,1527`, DB `2,619`).
+  - `4k`: **K-Means, `k=2`** (4.365 juegos, 86 variables; silhouette `0,1120`, DB `2,567`, ARI estabilidad `1,000`; persiste `modelo_A.pkl`).
+- **Modelo B (metadatos + texto):**
+  - `2k`: K-Means, `k=2` (1.942 juegos con ≥10 reseñas, 187 variables; silhouette `0,0542`, DB `4,095`, ARI estabilidad `0,963`).
+  - `4k`: **K-Means, `k=2`** (4.236 juegos con ≥10 reseñas y 370.962 reseñas únicas, 188 variables; silhouette `0,0547`, DB `4,048`, ARI estabilidad `0,990`; persiste `modelo_B.pkl`).
+- **Comparación A × B (`modelos/<dataset>/comparacion_A_B/`):**
+  - `2k`: 1.942 juegos alineados, ARI `-0,0018`.
+  - `4k`: **4.236 juegos alineados, ARI `0,0049`** (confirma ortogonalidad entre eje comercial/ciclo de vida y eje temático/jugabilidad).
+- **Validación externa (`modelos/<dataset>/validacion_externa/`):** SteamSpy al **100 %** (4.365/4.365 en `4k`, 2.000/2.000 en `2k`) y Metacritic (**17,0 %** en `4k`, **16,9 %** en `2k`), además de las 6 figuras en `modelos/<dataset>/figuras/`.
 
 ## Requisitos
 
@@ -72,20 +74,30 @@ STEAM_API_KEY=tu_clave_aqui
 scripts/
   games_ids.py            # lista de appids (IStoreService)
   games_appdetails.py     # descarga appdetails por tandas/shards
+  games_reviews.py        # descarga reseñas en inglés (IUserReviewsService)
   appdetails_summary.py   # JSONL raw -> CSV legible
   analyze_candidates.py   # embudo de filtros y cobertura por estrato
-  select_sample.py        # muestra aleatoria final de 2.000 o 1.500 juegos
-  modelo_A/               # preparación y clustering con metadatos
-  modelo_B/               # preparación de texto y clustering con metadatos + texto
+  select_sample.py        # fija muestra final en data/interim/<dataset>/final_sample.csv
+  modelo_A/               # preparación y clustering con metadatos (--dataset {2k,4k})
+  modelo_B/               # preparación de texto y clustering con metadatos + texto (--dataset {2k,4k})
   compare_models.py       # comparación de asignaciones A_sub × B (ARI y tabla cruzada)
   fetch_steamspy.py       # descarga de propietarios estimados (SteamSpy)
   external_validation.py  # validación externa (SteamSpy + Metacritic) por cluster
-  generate_figures.py     # genera las 6 figuras para la memoria en modelos/figuras/
+  generate_figures.py     # genera las 6 figuras en modelos/<dataset>/figuras/
 data/
   steam_appids.csv        # 199.314 appids
-  raw/                    # respuestas de Steam sin tocar (JSONL)
-  interim/                # candidatos aptos y muestra final (CSV)
-  processed/              # resúmenes CSV para análisis
+  raw/                    # respuestas de Steam y SteamSpy sin tocar (JSONL)
+  interim/
+    eligible_candidates.csv
+    2k/final_sample.csv   # muestra congelada de 2.000 juegos
+    4k/final_sample.csv   # dataset ampliado con los 4.365 juegos elegibles
+  processed/
+    appdetails_summary.csv
+    2k/                   # EDA.html y features procesadas (modelo_A, modelo_B) de 2k
+    4k/                   # features procesadas (modelo_A, modelo_B) de 4k
+modelos/
+  2k/                     # modelo_A, modelo_B, comparacion_A_B, validacion_externa, figuras (2k)
+  4k/                     # modelo_A, modelo_B, comparacion_A_B, validacion_externa, figuras (4k)
 docs/
   Propuesta_Tema_Practica_Final_IAO-1.pdf
 ```
@@ -134,24 +146,27 @@ relanzarlo salta los appids ya descargados.
 La tabla muestra el número de juegos aptos por estrato como descripción de
 la cobertura; no se aplican cuotas de selección por estrato.
 
-### 5. Selección de muestra (si se reconstruye el dataset)
+### 5. Selección de muestra (`2k` / `4k`)
 
-La muestra final ya está fijada en `data/interim/final_sample.csv`; no se debe
-regenerar para reproducir los análisis actuales. Si en el futuro se reconstruye
-el dataset desde cero, `scripts/select_sample.py` selecciona 2.000 juegos con
-semilla `20261109`, sin cuotas por estrato ni filtro por Metacritic. El script
-también admite `--size 1500` para un dataset nuevo de menor tamaño.
-### 6. Validación externa (SteamSpy y Metacritic)
+Las muestras `data/interim/2k/final_sample.csv` (2.000 juegos, semilla `20261109`) y `data/interim/4k/final_sample.csv` (los 4.365 elegibles completos) ya están fijadas y `scripts/select_sample.py` impide sobrescribirlas por accidente. Todos los scripts posteriores aceptan `--dataset 4k` (por defecto) o `--dataset 2k`.
+
+### 6. Reseñas, Modelos A/B, Comparación y Validación externa
 
 ```bash
-.venv/bin/python scripts/fetch_steamspy.py
-.venv/bin/python scripts/external_validation.py
+.venv/bin/python scripts/games_reviews.py --dataset 4k
+.venv/bin/python scripts/modelo_A/prepare_features.py --dataset 4k
+.venv/bin/python scripts/modelo_A/cluster_metadata.py --dataset 4k
+.venv/bin/python scripts/modelo_B/prepare_features.py --dataset 4k
+.venv/bin/python scripts/modelo_B/cluster_metadata_text.py --dataset 4k
+.venv/bin/python scripts/compare_models.py --dataset 4k
+.venv/bin/python scripts/fetch_steamspy.py --dataset 4k
+.venv/bin/python scripts/external_validation.py --dataset 4k
 ```
 
 ### 7. Generar figuras para la memoria
 
 ```bash
-.venv/bin/python scripts/generate_figures.py
+.venv/bin/python scripts/generate_figures.py --dataset 4k
 ```
 ## Criterios del dataset
 El dataset final se construyó con una **muestra aleatoria de elegibles**, sin

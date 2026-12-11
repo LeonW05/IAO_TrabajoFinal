@@ -14,7 +14,7 @@ from pathlib import Path
 import requests
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SAMPLE = PROJECT_ROOT / "data" / "interim" / "final_sample.csv"
+DATASETS = ("2k", "4k")
 DEFAULT_RAW_DIR = PROJECT_ROOT / "data" / "raw"
 STEAMSPY_URL = "https://steamspy.com/api.php"
 DEFAULT_PAUSE = 1.2
@@ -82,12 +82,16 @@ def fetch_one(session: requests.Session, appid: str) -> tuple[int, dict]:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sample", type=Path, default=DEFAULT_SAMPLE)
+    parser.add_argument("--dataset", choices=DATASETS, default="4k",
+                        help="Dataset de referencia (2k o 4k; por defecto: 4k).")
+    parser.add_argument("--sample", type=Path, default=None,
+                        help="Ruta a final_sample.csv (por defecto: data/interim/<dataset>/final_sample.csv).")
     parser.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR)
     parser.add_argument("--limit", type=int, default=None, help="Máximo de juegos en esta tanda.")
     parser.add_argument("--shard", default="1/1", help="Shard actual/total, ej. 1/4.")
     parser.add_argument("--pause", type=float, default=DEFAULT_PAUSE, help="Segundos entre peticiones.")
     args = parser.parse_args()
+    sample_path = args.sample or (PROJECT_ROOT / "data" / "interim" / args.dataset / "final_sample.csv")
 
     try:
         shard_index, shards = (int(x) for x in args.shard.split("/"))
@@ -96,7 +100,7 @@ def main():
     if not 1 <= shard_index <= shards:
         parser.error("Shard inválido: debe cumplir 1 <= actual <= total.")
 
-    appids = read_sample_appids(args.sample)
+    appids = read_sample_appids(sample_path)
     shard_appids = appids[shard_index - 1 :: shards]
 
     args.raw_dir.mkdir(parents=True, exist_ok=True)
@@ -108,11 +112,11 @@ def main():
     out_path = args.raw_dir / f"steamspy{tag}.jsonl"
 
     print(
-        f"shard {shard_index}/{shards} | total shard: {len(shard_appids)} | "
+        f"shard {shard_index}/{shards} ({args.dataset}) | total shard: {len(shard_appids)} | "
         f"ya hechos: {len(shard_appids) - len(pending)} | pendientes: {len(pending)} | "
         f"esta tanda: {len(batch)}"
     )
-    print(f"salida: {out_path}")
+    print(f"salida: {out_path}", flush=True)
 
     if not batch:
         print("Nada pendiente en este shard.")
@@ -139,7 +143,7 @@ def main():
             out.flush()
 
             if i % 25 == 0 or i == len(batch):
-                print(f"{i}/{len(batch)}")
+                print(f"{i}/{len(batch)}", flush=True)
 
             if i < len(batch) and status_code != 429:
                 time.sleep(args.pause)

@@ -60,7 +60,7 @@ for label, predicate in steps:
 eligible_ratio = len(current) / len(rows) if rows else 0
 print(f"\naptos totales: {len(current)} de {len(rows)} ({eligible_ratio:.1%})")
 print("\nDataset final (muestra aleatoria, sin cuotas por estrato):")
-for target in (1500, 2000):
+for target in (1500, 2000, 4000):
     missing = max(0, target - len(current))
     print(f"  objetivo {target}: faltan {missing} elegibles")
 

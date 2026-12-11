@@ -10,7 +10,7 @@ import requests
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SEED = 20261109
-PAUSE = 1.5
+PAUSE = 2
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--limit", type=int, default=500)
