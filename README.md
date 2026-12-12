@@ -5,6 +5,8 @@ estructurales y de texto.
 
 **Grupo 2** · Práctica Final IAO (2026/27)
 
+La [memoria experimental de cierre 4K](docs/experimento_4k.md) recoge la comparación con reajuste, la validación estadística, el caso de uso y el registro de cambios respecto a la comparación inicial.
+
 ## Estado actual
 
 Los resultados se organizan en subcarpetas paralelas **`2k/`** (muestra inicial congelada de 2.000 juegos) y **`4k/`** (dataset ampliado con los 4.365 juegos elegibles completos):
@@ -23,7 +25,7 @@ Los resultados se organizan en subcarpetas paralelas **`2k/`** (muestra inicial 
   - `4k`: **K-Means, `k=2`** (4.236 juegos con ≥10 reseñas y 370.962 reseñas únicas, 188 variables; silhouette `0,0547`, DB `4,048`, ARI estabilidad `0,990`; persiste `modelo_B.pkl`).
 - **Comparación A × B (`modelos/<dataset>/comparacion_A_B/`):**
   - `2k`: 1.942 juegos alineados, ARI `-0,0018`.
-  - `4k`: **4.236 juegos alineados, ARI `0,0049`** (confirma ortogonalidad entre eje comercial/ciclo de vida y eje temático/jugabilidad).
+  - `4k`: **4.236 juegos alineados, ARI `0,0049`** (concordancia ajustada por azar cercana a cero).
 - **Validación externa (`modelos/<dataset>/validacion_externa/`):** SteamSpy al **100 %** (4.365/4.365 en `4k`, 2.000/2.000 en `2k`) y Metacritic (**17,0 %** en `4k`, **16,9 %** en `2k`), además de las 6 figuras en `modelos/<dataset>/figuras/`.
 
 ## Requisitos
