@@ -16,13 +16,13 @@ Metacritic y SteamSpy se reservan para la validación externa.
 - [x] Crear `cluster_metadata_text.py`: probar algoritmos y números de
   grupos sobre la muestra de 1.942 juegos.
 - [x] Generar `A_sub`, comparar las asignaciones A × B con ARI y tabla cruzada
-  mediante `scripts/compare_models.py`.
+  mediante `scripts/compare_models.py`, y completar el experimento controlado con
+  reajuste común, ablaciones y sensibilidad en [docs/experimento_4k.md](../../docs/experimento_4k.md).
 
-**Lo que sigue (en el README principal):** , figuras y redacción de conclusiones.
-
-La comparación guarda las asignaciones alineadas, las asignaciones A_sub, la
-tabla cruzada y el resumen reproducible en `modelos/comparacion_A_B/`.
-El ARI resultante es -0,0018 para los 1.942 juegos comunes.
+La comparación guarda las asignaciones alineadas, las asignaciones `A_sub`, la
+tabla cruzada y el resumen reproducible en `modelos/<dataset>/comparacion_A_B/`
+(`ARI = 0,0049` en `4k` para 4.236 juegos; `ARI = -0,0018` en `2k` para 1.942 juegos),
+complementada por el reajuste común de cierre en `modelos/4k/experimento_controlado/` (`ARI = 0,0051`).
 
 ## Script `prepare_features.py`
 
@@ -44,14 +44,13 @@ La fecha de referencia predeterminada es `2026-11-21` (`--reference-date AAAA-MM
 
 ## Uso
 
-Después de fijar `data/interim/final_sample.csv` y contar con `data/raw/reviews.jsonl`:
+Después de fijar `data/interim/<dataset>/final_sample.csv` y contar con `data/raw/reviews*.jsonl`:
 
+```bash
+.venv/bin/python scripts/modelo_B/prepare_features.py --dataset 4k
 ```
-.venv/bin/python scripts/modelo_B/prepare_features.py
 
-```
-
-Permite cambiar las rutas con `--sample`, `--raw-dir`, `--reviews` y `--output-dir`. También admite ajustar `--reference-date AAAA-MM-DD` (por defecto, `2026-11-21`), `--min-reviews` (por defecto, `10`), `--svd-components` (por defecto, `50`), `--seed` (por defecto, `20261109`) y los pesos de cada bloque mediante `--weight-metadata`, `--weight-reviews-text`, `--weight-description-text` y `--weight-review-stats`. Los archivos de salida se sobrescriben al volver a ejecutarlo; la muestra y los JSONL originales no se modifican.
+Admite `--dataset {2k,4k}` (por defecto `4k`, con fecha de referencia predeterminada `2026-11-28` en `4k` y `2026-11-21` en `2k`), además de permitir cambiar las rutas con `--sample`, `--raw-dir`, `--reviews` y `--output-dir`. También admite ajustar `--reference-date AAAA-MM-DD`, `--min-reviews` (por defecto, `10`), `--svd-components` (por defecto, `50`), `--seed` (por defecto, `20261109`) y los pesos de cada bloque mediante `--weight-metadata`, `--weight-reviews-text`, `--weight-description-text` y `--weight-review-stats`. Los archivos de salida se sobrescriben al volver a ejecutarlo; la muestra y los JSONL originales no se modifican.
 
 ## Resultado de la preparación
 
@@ -72,17 +71,17 @@ Entrena y compara K-Means y Ward sobre las features preparadas, con el mismo pro
 
 Los perfiles se expresan en unidades originales (precio en EUR, antigüedad en años, porcentaje de reseñas positivas y palabras por reseña) e incluyen los géneros, categorías y los 10 términos TF-IDF con mayor peso medio de cada grupo, tanto de reseñas como de descripciones.
 
-```
-.venv/bin/python scripts/modelo_B/cluster_metadata_text.py
+```bash
+.venv/bin/python scripts/modelo_B/cluster_metadata_text.py --dataset 4k
 ```
 
-Admite `--features`, `--preprocessing` y `--output-dir`, además de `--tfidf-reviews`, `--tfidf-description` y `--vocabulary` (por defecto dentro de `--output-dir`), `--k-min`, `--k-max` y las cinco semillas (`--seeds`).
+Admite `--dataset {2k,4k}` (por defecto `4k`), `--features`, `--preprocessing` y `--output-dir`, además de `--tfidf-reviews`, `--tfidf-description` y `--vocabulary` (por defecto dentro del directorio procesado del dataset), `--k-min`, `--k-max` y las cinco semillas (`--seeds`).
 
 ## Resultado del clustering
 
 ### Dataset `4k` (4.236 juegos, 188 variables)
 
-Seleccionado **K-Means con `k=2`**: silhouette `0,0547`, Davies-Bouldin `4,048` y **ARI medio `0,990`** entre semillas (se guarda `modelos/4k/modelo_B/modelo_B.pkl`).
+Seleccionado **K-Means con `k=2`**: silhouette `0,0554`, Davies-Bouldin `4,048` y **ARI medio `0,990`** entre semillas (se guarda `modelos/4k/modelo_B/modelo_B.pkl`).
 
 | Grupo | n | Precio | Edad | % positivas | Palabras/reseña | Términos de reseñas |
 |---|---:|---:|---:|---:|---:|---|

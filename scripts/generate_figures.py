@@ -10,6 +10,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from sklearn.metrics import adjusted_rand_score
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATASETS = ("2k", "4k")
@@ -454,6 +455,116 @@ def plot_external_validation(models_dir: Path, out_dir: Path):
     plt.close(fig)
 
 
+# ---------------------------------------------------------------------------
+# FIGURA 7: Experimento controlado 4K (ablaciones, pesos, estabilidad y delta)
+# ---------------------------------------------------------------------------
+def plot_controlled_experiment(models_dir: Path, out_dir: Path):
+    exp_dir = models_dir / "experimento_controlado"
+    metrics_path = exp_dir / "metricas.csv"
+    assign_path = exp_dir / "asignaciones.csv"
+    assoc_path = exp_dir / "asociaciones.csv"
+    if not (metrics_path.exists() and assign_path.exists() and assoc_path.exists()):
+        return
+
+    m_rows = read_csv_rows(metrics_path)
+    a_rows = read_csv_rows(assign_path)
+    s_rows = read_csv_rows(assoc_path)
+
+    model_names = [r["modelo"] for r in m_rows]
+    labels_by_model = {m: [int(r[m]) for r in a_rows] for m in model_names}
+    ari_vs_b = [adjusted_rand_score(labels_by_model["B"], labels_by_model[m]) for m in model_names]
+    ari_vs_a = [float(r["ari_A"]) for r in m_rows]
+    sil_vals = [float(r["silhouette"]) for r in m_rows]
+    stab_mean = [float(r["estabilidad_media"]) for r in m_rows]
+    stab_min = [float(r["estabilidad_min"]) for r in m_rows]
+
+    pretty_names = {
+        "A": "A\n(meta)",
+        "A_stats": "A_stats\n(+stats)",
+        "A_texto": "A_texto\n(+SVD)",
+        "B_mitad": "B_mitad\n(texto 0.5×)",
+        "B": "B\n(texto 1×)",
+        "B_doble": "B_doble\n(texto 2×)",
+    }
+    x_labels = [pretty_names.get(m, m) for m in model_names]
+    x = np.arange(len(model_names))
+
+    fig, axes = plt.subplots(2, 2, figsize=(12.4, 8.2))
+
+    # Panel (0, 0): Concordancia ARI vs A y vs B
+    w = 0.36
+    b1 = axes[0, 0].bar(x - w / 2, ari_vs_a, width=w, color=PALETTE[0], alpha=0.88, label="ARI vs. A (metadatos)")
+    b2 = axes[0, 0].bar(x + w / 2, ari_vs_b, width=w, color=PALETTE[1], alpha=0.88, label="ARI vs. B (completo)")
+    axes[0, 0].set_xticks(x)
+    axes[0, 0].set_xticklabels(x_labels, fontsize=8.8)
+    axes[0, 0].set_ylim(0, 1.25)
+    axes[0, 0].set_ylabel("Adjusted Rand Index (ARI)")
+    axes[0, 0].set_title("Ablaciones y pesos: concordancia con A y B")
+    axes[0, 0].legend(loc="upper center", ncol=2, frameon=True, fontsize=8.8)
+    for bar, v in (*zip(b1, ari_vs_a), *zip(b2, ari_vs_b)):
+        axes[0, 0].text(bar.get_x() + bar.get_width() / 2, v + 0.02, f"{v:.2f}",
+                        ha="center", va="bottom", fontsize=7.8)
+
+    # Panel (0, 1): Estabilidad en 5 submuestras del 80 %
+    b_mean = axes[0, 1].bar(x - w / 2, stab_mean, width=w, color=PALETTE[2], alpha=0.85, label="ARI medio (5×80%)")
+    b_min = axes[0, 1].bar(x + w / 2, stab_min, width=w, color=PALETTE[3], alpha=0.85, label="ARI mínimo")
+    axes[0, 1].set_xticks(x)
+    axes[0, 1].set_xticklabels(x_labels, fontsize=8.8)
+    axes[0, 1].set_ylim(0, 1.16)
+    axes[0, 1].set_ylabel("ARI frente al ajuste completo")
+    axes[0, 1].set_title("Estabilidad al remuestreo (5 submuestras del 80 %)")
+    axes[0, 1].legend(loc="lower right", frameon=True, fontsize=8.8)
+    for bar, v in (*zip(b_mean, stab_mean), *zip(b_min, stab_min)):
+        axes[0, 1].text(bar.get_x() + bar.get_width() / 2, v + 0.02, f"{v:.2f}",
+                        ha="center", va="bottom", fontsize=7.8)
+
+    # Panel (1, 0): Silhouette en la geometría propia de cada variante
+    sil_colors = [PALETTE[0] if m in ("A", "A_stats") else PALETTE[1] for m in model_names]
+    b_sil = axes[1, 0].bar(x, sil_vals, width=0.52, color=sil_colors, alpha=0.85)
+    axes[1, 0].set_xticks(x)
+    axes[1, 0].set_xticklabels(x_labels, fontsize=8.8)
+    axes[1, 0].set_ylim(0, max(sil_vals) * 1.24)
+    axes[1, 0].set_ylabel("Coeficiente Silhouette")
+    axes[1, 0].set_title("Separación interna (geometría propia de cada bloque)")
+    for bar, v in zip(b_sil, sil_vals):
+        axes[1, 0].text(bar.get_x() + bar.get_width() / 2, v + 0.0025, f"{v:.3f}",
+                        ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+
+    # Panel (1, 1): Magnitud de efecto externo |delta de Cliff| y significación
+    indicators = [
+        ("owners_tier_rank", "SteamSpy\n(rango propietarios)"),
+        ("has_metacritic", "Metacritic\n(cobertura %)"),
+        ("metacritic", "Metacritic\n(nota en puntuados)"),
+    ]
+    assoc_map = {(r["modelo"], r["indicador"]): r for r in s_rows}
+    xi = np.arange(len(indicators))
+    w_ext = 0.34
+    for idx, (m_key, m_lbl, col) in enumerate([
+        ("A", "Modelo A (reajustado)", PALETTE[0]),
+        ("B", "Modelo B (meta + texto)", PALETTE[1]),
+    ]):
+        vals = [abs(float(assoc_map[(m_key, ind)]["delta_0_1"])) for ind, _ in indicators]
+        pvals = [float(assoc_map[(m_key, ind)]["p_bonferroni"]) for ind, _ in indicators]
+        offset = (idx - 0.5) * w_ext
+        bars = axes[1, 1].bar(xi + offset, vals, width=w_ext, color=col, alpha=0.88, label=m_lbl)
+        for bar, v, p in zip(bars, vals, pvals):
+            sig = "***" if p < 0.001 else ("**" if p < 0.01 else ("*" if p < 0.05 else " (n.s.)"))
+            axes[1, 1].text(bar.get_x() + bar.get_width() / 2, v + 0.012, f"{v:.3f}{sig}",
+                            ha="center", va="bottom", fontsize=8.3, fontweight="bold")
+
+    axes[1, 1].set_xticks(xi)
+    axes[1, 1].set_xticklabels([lbl for _, lbl in indicators], fontsize=9)
+    axes[1, 1].set_ylim(0, 0.50)
+    axes[1, 1].set_ylabel("|Delta de Cliff| entre segmentos")
+    axes[1, 1].set_title("Tamaño de efecto externo (*** p_Bonferroni < 0.001)")
+    axes[1, 1].legend(loc="upper right", frameon=True, fontsize=8.8)
+
+    fig.suptitle("Experimento controlado 4K (n = 4.236 juegos comunes, K-Means k = 2)", fontsize=13, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(out_dir / "07_experimento_controlado.png")
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", choices=DATASETS, default="4k",
@@ -477,6 +588,7 @@ def main():
     plot_tfidf_terms(models_dir, out_dir)
     plot_comparison_a_vs_b(models_dir, out_dir)
     plot_external_validation(models_dir, out_dir)
+    plot_controlled_experiment(models_dir, out_dir)
     print(f"Figuras ({args.dataset}) generadas en {out_dir.resolve()}:")
     for path in sorted(out_dir.glob("*.png")):
         print(f"  - {path.name}")

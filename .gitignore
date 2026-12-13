@@ -222,3 +222,16 @@ __marimo__/
 
 
 data/raw
+
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.lof
+*.lot
+*.out
+*.synctex.gz
+*.toc
+memoria/*.log

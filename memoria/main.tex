@@ -1,0 +1,472 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{textcomp}
+\usepackage{lmodern}
+\newcommand{\euro}{\texteuro}
+\usepackage{microtype}
+\usepackage[spanish,es-tabla,es-noshorthands,es-nolists]{babel}
+\spanishplainpercent
+\usepackage{indentfirst}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{amsmath,amssymb}
+\usepackage{placeins}
+\usepackage[font=small,labelfont=bf,skip=6pt]{caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[spanish,fixlanguage]{babelbib}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+% Parámetros de flotantes para evitar páginas con grandes huecos en blanco
+\renewcommand{\topfraction}{0.88}
+\renewcommand{\bottomfraction}{0.75}
+\renewcommand{\textfraction}{0.10}
+\renewcommand{\floatpagefraction}{0.80}
+
+% Búsqueda flexible de figuras (compatible con compilación local y Overleaf)
+\graphicspath{{./}{figuras/}{../modelos/4k/figuras/}{../../modelos/4k/figuras/}{modelos/4k/figuras/}}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+% =============================================================================
+% PORTADA CLÁSICA LATEX
+% =============================================================================
+\pagenumbering{roman}
+\begin{titlepage}
+    \centering
+    \vspace*{1.4cm}
+    {\large\textsc{Universidad Carlos III de Madrid}\par}
+    \vspace{0.25cm}
+    {\normalsize Grado en Ingeniería Informática\par}
+    \vspace{0.15cm}
+    {\normalsize Inteligencia Artificial en las Organizaciones (Curso 2026/2027)\par}
+
+    \vspace{2.2cm}
+    \rule{\textwidth}{0.5pt}\\[0.5cm]
+    {\LARGE\bfseries Segmentación de videojuegos de Steam mediante minería de datos y análisis de textos: relación de los grupos con la popularidad comercial y la valoración crítica\par}
+    \vspace{0.35cm}
+    \rule{\textwidth}{0.5pt}
+
+    \vspace{1.6cm}
+    {\large\textsc{Práctica Final --- Memoria Definitiva}\par}
+    \vspace{0.8cm}
+
+    {\large\bfseries Grupo 2\par}
+    \vspace{0.35cm}
+    \begin{tabular}{c}
+        Leon Jakub Wyrobek Smeder \\
+        José Barrio Bielsa \\
+        Hugo Pastrana Torres \\
+        Ismael Plaza Martín
+    \end{tabular}
+
+    \vfill
+    {\small Repositorio: \url{https://github.com/LeonW05/IAO_TrabajoFinal}\par}
+    \vspace{0.3cm}
+    {\normalsize Diciembre de 2026\par}
+\end{titlepage}
+
+\pagenumbering{arabic}
+
+\begin{abstract}
+\noindent Este trabajo analiza la segmentación de videojuegos de Steam mediante aprendizaje no supervisado y minería de textos, evaluando qué aporta incorporar texto no estructurado (descripciones de la tienda y 370.962 reseñas únicas en inglés) frente a utilizar únicamente metadatos estructurales (precio, antigüedad, géneros, categorías y plataformas). Sobre el censo completo de 4.365 juegos de pago elegibles (4.236 con $\ge 10$ reseñas utilizables), se comparan K-Means, Ward y HDBSCAN, aislando el efecto del texto mediante un experimento controlado con reajuste común, ablaciones y análisis de sensibilidad al peso semántico. Los resultados muestran que metadatos y texto generan particiones individualmente estables pero cuya concordancia corregida por azar es prácticamente nula ($\text{ARI} = 0{,}0051$): los metadatos dividen el catálogo por antigüedad y precio, mientras que el texto agrupa los títulos según el tipo de experiencia jugable (acción/combate/RPG frente a puzle/narrativa/casual). En la validación externa, el modelo con texto separa con mayor magnitud los rangos de propietarios de SteamSpy ($|\delta| = 0{,}402$, $p_{\text{Bonf}} < 0{,}001$) y refleja una fuerte diferencia de cobertura en Metacritic ($27{,}2\,\%$ frente a $7{,}0\,\%$), aunque sin diferencias significativas de nota entre los títulos puntuados ($p_{\text{Bonf}} = 0{,}925$). Por último, se ilustra su aplicación práctica identificando competidores cercanos a \emph{Left 4 Dead 2}, donde el texto reemplaza coincidencias genéricas por referentes cooperativos directos como \emph{Killing Floor}.
+\end{abstract}
+
+\vspace{0.3cm}
+\tableofcontents
+\newpage
+
+% =============================================================================
+% 1. INTRODUCCIÓN Y OBJETIVOS
+% =============================================================================
+\section{Introducción y objetivos}
+
+El catálogo de Steam supera los 199.000 identificadores de aplicaciones, lo que dificulta agrupar videojuegos comparables utilizando únicamente los metadatos declarados en sus fichas. Etiquetas generales como \emph{Action}, \emph{Indie} o \emph{Adventure} son asignadas por los propios desarrolladores y engloban títulos muy dispares en mecánicas, escala y público. Frente a esa información estructurada, las descripciones de la tienda y las reseñas de los usuarios recogen el vocabulario con el que se describen realmente la jugabilidad y la experiencia de uso \citep{lin2019steam}.
+
+El objetivo central de este trabajo es comprobar \textbf{si incorporar descripciones y reseñas cambia de forma relevante los grupos obtenidos respecto a una segmentación basada exclusivamente en metadatos}, así como estudiar la relación de ambas particiones con la popularidad estimada (SteamSpy) y la valoración de la prensa especializada (Metacritic). Para evitar fugas de información (\emph{data leakage}), tanto SteamSpy y Metacritic como el número total de reseñas quedan fuera de la construcción y selección de los clusters, reservándose únicamente para la validación posterior.
+
+Los objetivos concretos del proyecto son:
+\begin{itemize}
+    \item Construir un \emph{pipeline} reproducible en capas (\emph{Raw}, \emph{Interim}, \emph{Processed}) a partir de datos de Steam y SteamSpy, ampliando el análisis desde una muestra inicial congelada de 2.000 juegos (\texttt{2k}) hasta los 4.365 juegos elegibles completos (\texttt{4k}).
+    \item Comparar un \textbf{Modelo A} (86 variables de metadatos) y un \textbf{Modelo B} (188 variables: metadatos, vectores TF-IDF + SVD de reseñas y descripciones, y estadísticas de reseña escaladas por varianza de bloque).
+    \item Aislar la aportación del texto mediante un experimento controlado sobre los mismos 4.236 títulos comunes, incluyendo ablaciones, sensibilidad al peso de los bloques textuales y una prueba exploratoria con \texttt{HDBSCAN}.
+    \item Evaluar estadísticamente la asociación entre los segmentos y los indicadores externos mediante pruebas de Mann--Whitney ajustadas por Bonferroni y tamaños de efecto ($\delta$ de Cliff), teniendo en cuenta la cobertura limitada de Metacritic.
+    \item Mostrar una aplicación práctica de análisis de mercado identificando productos competidores para \emph{Left 4 Dead 2} (\texttt{appid 550}) y facilitar la reproducción completa de los resultados (Anexo~\ref{sec:reproduccion}).
+\end{itemize}
+
+% =============================================================================
+% 2. CONSTRUCCIÓN DEL DATASET Y ARQUITECTURA DE DATOS
+% =============================================================================
+\section{Construcción del dataset y arquitectura reproducible}
+
+La extracción de datos se implementó en Python respetando las tasas de petición de las API públicas ($1{,}5\text{--}2\text{ s}$ por consulta en tienda) y estructurando el almacenamiento en tres capas: \textbf{Raw} (respuestas JSONL inmutables de \texttt{IStoreService/GetAppList}, \texttt{appdetails} con mercado España \texttt{cc=es} en euros, \texttt{IUserReviewsService} y SteamSpy \citep{revadike_appdetails,steamspy_api}), \textbf{Interim} (candidatos aptos y muestras cerradas) y \textbf{Processed} (matrices numéricas escaladas, matrices dispersas TF-IDF y metadatos de preprocesamiento en JSON). Esta separación permite regenerar todo el modelado y la validación estadística sin consultar de nuevo las API externas.
+
+\begin{table}[!htbp]
+    \centering
+    \caption{Embudo de filtrado desde el catálogo oficial hasta los conjuntos de modelado.}
+    \label{tab:funnel}
+    \small
+    \begin{tabularx}{0.96\textwidth}{lrrY}
+        \toprule
+        \textbf{Etapa / Criterio} & \textbf{Quedan} & \textbf{Descartados} & \textbf{Motivo del filtro} \\
+        \midrule
+        Catálogo \texttt{GetAppList} & 199.314 & --- & Universo oficial de identificadores de aplicaciones. \\
+        Inspección \texttt{appdetails} (\texttt{game}) & 40.134 & --- & Fichas únicas válidas recopiladas por tandas/shards. \\
+        De pago ($\text{precio inicial} > 0\text{ \euro}$) & 24.079 & 16.055 & Excluye \emph{free-to-play}, cuya monetización sigue otra lógica. \\
+        Lanzado ($\text{fecha} \le \text{referencia}$) & 24.073 & 6 & Descarta preventas y títulos aún no publicados. \\
+        Sin \emph{Early Access} & 21.835 & 2.238 & Evita productos inacabados con recepción transitoria. \\
+        Metadatos mínimos completos & 21.823 & 12 & Exige precio en EUR, fecha, géneros y plataformas. \\
+        Umbral $\ge 100$ reseñas totales & \textbf{4.365} & 17.458 & Masa crítica mínima para análisis textual (10,9\,\% aptos). \\
+        \midrule
+        Subconjunto Modelo B ($\ge 10$ reseñas EN) & \textbf{4.236} & 129 & Mínimo de 10 reseñas con texto limpio en inglés. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+La Tabla~\ref{tab:funnel} detalla el embudo de selección. Se descartó construir una muestra de contraste en la franja de 50--99 reseñas porque la API de la tienda de Steam no expone recuentos fiables por debajo de 100 reseñas en el resumen de ficha. Tampoco se filtró por disponibilidad de Metacritic para no restringir el estudio a lanzamientos con cobertura mediática.
+
+En una primera fase (presentada en el vídeo de seguimiento) se congeló una muestra aleatoria simple sin cuotas por estrato de \textbf{2.000 juegos} (\texttt{2k}, semilla \texttt{20261109}, fecha de referencia \texttt{2026-11-21}), de los cuales 1.942 superaron el umbral textual. Para la entrega definitiva se amplió la ejecución al \textbf{censo completo de 4.365 juegos elegibles} (\texttt{4k}, fecha de referencia \texttt{2026-11-28}), recopilando hasta 100 reseñas en inglés por título hasta reunir \textbf{370.962 reseñas únicas} (tras eliminar 442 duplicados exactos) en los 4.236 juegos válidos del Modelo B. Todos los scripts mantienen soporte paralelo mediante \texttt{{-}{-}dataset \{2k,4k\}} para preservar la trazabilidad histórica.
+
+% =============================================================================
+% 3. METODOLOGÍA Y TÉCNICAS DE IA
+% =============================================================================
+\section{Metodología y técnicas de IA}
+
+\subsection{Representación de características y equilibrio entre bloques}
+
+El \textbf{Modelo A} representa cada juego mediante 86 variables estrictamente estructurales (85 en \texttt{2k} por ausencia de una categoría menor):
+\begin{itemize}
+    \item \textbf{Continuas estandarizadas (2):} el precio original sin descuento en euros transformado con $\log(1 + p)$ para atenuar la asimetría derecha ($\mu = 2{,}45$, $\sigma = 0{,}74$ en \texttt{4k}) y la antigüedad exacta en años hasta la fecha de referencia ($\mu = 5{,}86$, $\sigma = 4{,}42$), ambas centradas y divididas por su desviación típica poblacional.
+    \item \textbf{Binarias sin reescalar (84):} codificación \emph{multi-hot} ($0/1$) de los 15 géneros, 66 categorías funcionales (multijugador, cooperativo, logros, soporte de mando, VR, etc.) y 3 plataformas (\texttt{windows}, \texttt{mac}, \texttt{linux}). No se estandarizan las variables binarias para evitar que etiquetas muy infrecuentes dominen artificialmente la distancia euclídea.
+\end{itemize}
+
+El \textbf{Modelo B} parte de los mismos metadatos (recalculados sobre los 4.236 juegos con cobertura textual) e incorpora tres bloques adicionales hasta alcanzar 188 variables:
+\begin{enumerate}
+    \item \textbf{Texto de reseñas (50 componentes SVD):} en la propuesta inicial se contemplaba promediar los vectores TF-IDF individuales por reseña. Al auditar el vocabulario se comprobó que con ese promedio 740 términos ubicuos de sentimiento y valoración genérica concentraban el $45{,}7\,\%$ del peso total. Para corregirlo, se concatenaron las reseñas únicas de cada título formando \textbf{un documento por juego} antes de ajustar el vectorizador TF-IDF (\emph{stop words} inglesas, tokens alfabéticos $\ge 2$ letras, frecuencia sublineal $1+\log\text{tf}$, $\text{min\_df}=5$, $\text{max\_df}=0{,}50$, hasta 20.000 términos y normalización $L_2$). De este modo, $\text{max\_df}=0{,}50$ filtra los términos que aparecen en más de la mitad de los juegos del catálogo, obteniendo un vocabulario temático que se proyecta con \texttt{TruncatedSVD} a 50 dimensiones ($14{,}2\,\%$ de varianza explicada) normalizadas por fila en norma $L_2$.
+    \item \textbf{Texto de descripción oficial (50 componentes SVD):} limpieza de etiquetas HTML, BBCode y URLs sobre \texttt{detailed\_description} (o \texttt{short\_description} en 13 casos ausentes), TF-IDF ($\text{min\_df}=3$, $\text{max\_df}=0{,}50$, 14.703 términos) y proyección SVD a 50 componentes ($8{,}0\,\%$ de varianza explicada) con normalización $L_2$.
+    \item \textbf{Estadísticas de reseñas (2 variables):} proporción global de reseñas positivas reportada en \texttt{query\_summary} ($\mu = 80{,}9\,\%$, $\sigma = 14{,}2\,\%$) y $\log(1 + \text{palabras medias por reseña})$, ambas estandarizadas.
+\end{enumerate}
+
+Dado que K-Means y Ward minimizan sumas de distancias euclídeas cuadráticas, concatenar bloques con distinta dispersión sesgaría el agrupamiento hacia el bloque de mayor varianza. Por ello, cada bloque adicional $X_b$ se reescala respecto a la varianza total de los metadatos ($V_{\text{meta}} = 7{,}67$):
+\[
+    \tilde{X}_b = w_b \sqrt{\frac{V_{\text{meta}}}{\text{Var}(X_b)}}\, X_b
+\]
+En la configuración base del Modelo B se asigna $w_{\text{rev}} = w_{\text{desc}} = 1{,}0$ (varianza $7{,}67$ en cada bloque semántico) y $w_{\text{stats}} = 0{,}5$ (una cuarta parte de varianza, $1{,}92$, al contener solo dos indicadores resumen).
+
+\subsection{Algoritmos, métricas de evaluación y protocolo controlado}
+
+En el pipeline principal se exploraron \textbf{K-Means} (algoritmo de Lloyd, \texttt{n\_init=10}) y \textbf{clustering jerárquico aglomerativo con enlace de Ward} para $k \in \{2,\dots,10\}$, seleccionando la configuración de mayor coeficiente Silhouette (con desempate por menor índice Davies-Bouldin y menor $k$) y midiendo la estabilidad de K-Means mediante el Índice de Rand Ajustado (ARI) medio entre los 10 pares de 5 semillas (\texttt{20261109..20261113}). Sólo cuando K-Means resulta elegido se serializa el modelo (\texttt{.pkl}), ya que Ward carece de asignación nativa \texttt{predict()} para nuevos lanzamientos.
+
+Para atender con precisión la interpretación de las métricas y aislar la aportación del texto, el experimento controlado de cierre (\texttt{scripts/experimento\_4k.py}) establece tres distinciones conceptuales:
+\begin{itemize}
+    \item \textbf{Calidad interna frente a comparación entre espacios:} Silhouette mide separación y cohesión dentro de la geometría propia de cada modelo. Al cambiar el espacio de variables (de 86 metadatos a 188 características con bloques textuales) cambia también la distancia euclídea evaluada, por lo que comparar sus valores brutos por sí solos no basta para decidir qué representación resulta más informativa.
+    \item \textbf{Concordancia frente a independencia:} el ARI entre A y B cuantifica la concordancia de etiquetas corregida por azar sobre los mismos títulos; un valor próximo a cero indica que la coincidencia entre ambas particiones no supera la esperada por azar, pero \emph{no demuestra por sí mismo independencia estadística} entre las variables de metadatos y las textuales.
+    \item \textbf{Estabilidad al remuestreo, ablaciones, pesos y densidad:} restringiendo todos los ajustes exactamente a los mismos 4.236 juegos con $\ge 10$ reseñas y fijando \texttt{KMeans(k=2, n\_init=10, seed=42)}, se entrenan \texttt{A}, \texttt{B}, dos ablaciones (\texttt{A\_stats}: metadatos + estadísticas de reseñas; \texttt{A\_texto}: metadatos + 100 componentes SVD) y dos cambios de peso semántico (\texttt{B\_mitad} y \texttt{B\_doble}, que multiplican las coordenadas SVD por $0{,}5$ y $2$, modificando su contribución a la distancia cuadrática por factores $0{,}25$ y $4$). La estabilidad de la etapa de agrupamiento se evalúa repitiendo cada ajuste en 5 submuestras comunes del $80\,\%$ sin reemplazo (manteniendo fijo el preprocesamiento). Como contraste sin fijar $k$, se ejecuta una configuración exploratoria de \textbf{HDBSCAN} (\texttt{min\_cluster\_size=50}, \texttt{min\_samples=10}, distancia euclídea) sobre \texttt{B}.
+\end{itemize}
+
+Finalmente, en la \textbf{validación externa} los intervalos de propietarios de SteamSpy se tratan exclusivamente como 12 categorías ordinales, evitando interpretar sus puntos medios como ventas observadas \citep{birkett2018reviews,gamedeveloper_steamspy}. En el experimento controlado se contrastan entre los dos segmentos de \texttt{A} y de \texttt{B} el rango ordinal de SteamSpy, la presencia binaria de puntuación en Metacritic y la nota entre los títulos puntuados mediante pruebas bilaterales de Mann--Whitney $U$ (aproximación normal con corrección por empates), ajustando los seis valores $p$ por \textbf{Bonferroni} y midiendo la magnitud de las diferencias con el \textbf{$\delta$ de Cliff}, $\delta = \frac{2U}{n_0 n_1} - 1 \in [-1, 1]$ (que en presencia binaria equivale a la diferencia de cobertura).
+
+% =============================================================================
+% 4. RESULTADOS EXPERIMENTALES
+% =============================================================================
+\section{Resultados experimentales}
+
+\subsection{Selección de modelo y perfiles de los segmentos}
+
+La Figura~\ref{fig:seleccion_k} muestra la evolución de Silhouette y Davies-Bouldin en \texttt{4k}. En ambos modelos el máximo de Silhouette se alcanza en $k=2$ con \textbf{K-Means}, superando a Ward en todo el rango evaluado: Modelo A obtiene $\text{Silhouette} = 0{,}1123$, $\text{DB} = 2{,}567$ y estabilidad perfecta entre semillas ($\text{ARI} = 1{,}000$), mientras que Modelo B alcanza $\text{Silhouette} = 0{,}0554$, $\text{DB} = 4{,}048$ y estabilidad $\text{ARI} = 0{,}990$. Ampliar el dataset de \texttt{2k} a \texttt{4k} consolidó el Modelo A: en la muestra inicial de 2.000 títulos ganaba Ward ($k=2$, $\text{Silhouette}=0{,}1527$) con tamaños desbalanceados ($78{,}9\,\%$ frente a $21{,}1\,\%$), mientras que sobre los 4.365 elegibles K-Means equilibra los segmentos ($56{,}6\,\%$ / $43{,}4\,\%$) y permite persistir \texttt{modelo\_A.pkl} junto a \texttt{modelo\_B.pkl}.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.90\textwidth]{01_seleccion_k_metricas.png}
+    \caption{Curvas de selección de $k$ y algoritmo en el dataset \texttt{4k} (círculo rojo: configuración óptima).}
+    \label{fig:seleccion_k}
+\end{figure}
+
+La Tabla~\ref{tab:perfiles} y las Figuras~\ref{fig:heatmap}, \ref{fig:precio_edad} y \ref{fig:tfidf} resumen los perfiles obtenidos en el pipeline general (\texttt{4k}):
+\begin{itemize}
+    \item \textbf{Modelo A (4.365 juegos) separa por ciclo de vida y precio:} el Cluster 0 ($n=2.469$, $56{,}6\,\%$) agrupa lanzamientos recientes y de mayor precio medio ($17{,}98\text{ \euro}$, antigüedad media de $2{,}98$ años, mayor tasa de guardado en la nube y soporte completo de mando), mientras que el Cluster 1 ($n=1.896$, $43{,}4\,\%$) reúne catálogo más antiguo y económico ($8{,}74\text{ \euro}$, $9{,}60$ años, mayor presencia de cromos de Steam y soporte macOS/Linux). Las proporciones de macrogéneros (\emph{Indie}, \emph{Adventure}, \emph{Action}) son muy similares en ambos grupos.
+    \item \textbf{Modelo B (4.236 juegos) separa por temática y experiencia descrita:} al incorporar texto, la brecha de antigüedad se reduce ($6{,}73$ frente a $5{,}08$ años) y los grupos se articulan según el contenido jugable. El Cluster 0 ($n=2.206$, $52{,}1\,\%$, $19{,}23\text{ \euro}$) concentra títulos de \textbf{acción, combate, RPG y estrategia} ($56\,\%$ \emph{Action}, $30\,\%$ \emph{RPG}, $28\,\%$ \emph{Strategy}), con reseñas extensas ($160{,}4$ palabras de media) y vocabulario centrado en mecánicas (\texttt{weapons}, \texttt{boss}, \texttt{attack}, \texttt{damage}, \texttt{ai}, \texttt{multiplayer}). El Cluster 1 ($n=2.030$, $47{,}9\,\%$, $8{,}54\text{ \euro}$) reúne propuestas \textbf{indie de puzles, casuales, terror y novela visual} ($77\,\%$ \emph{Indie}, $54\,\%$ \emph{Casual}), con reseñas más breves ($88{,}8$ palabras), $83{,}4\,\%$ de valoraciones positivas y términos como \texttt{puzzles}, \texttt{scenes}, \texttt{horror}, \texttt{relaxing}, \texttt{novel} y \texttt{endings}.
+\end{itemize}
+
+\begin{table}[!htbp]
+    \centering
+    \caption{Perfiles resumidos de los segmentos del pipeline general en \texttt{4k} (unidades originales).}
+    \label{tab:perfiles}
+    \footnotesize
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabularx}{\textwidth}{lrrrrrrY}
+        \toprule
+        \textbf{Segm.} & \textbf{$n$ (\%)} & \textbf{Precio} & \textbf{Edad} & \textbf{Mac / Lin} & \textbf{\% Pos.} & \textbf{Pal./rev.} & \textbf{Rasgos y términos dominantes} \\
+        \midrule
+        A $\cdot$ C0 & 2.469 (56,6) & 17,98\,\euro & 2,98\,a & 22,6 / 13,4\,\% & --- & --- & Reciente; Cloud (70\,\%), Mando (49\,\%). \\
+        A $\cdot$ C1 & 1.896 (43,4) & 8,74\,\euro & 9,60\,a & 36,3 / 25,0\,\% & --- & --- & Veterano; Trading Cards (49\,\%). \\
+        \midrule
+        B $\cdot$ C0 & 2.206 (52,1) & 19,23\,\euro & 6,73\,a & 25,9 / 17,4\,\% & 78,6\,\% & 160,4 & Acción, RPG y estrategia: \texttt{weapons}, \texttt{boss}, \texttt{attack}, \texttt{damage}, \texttt{multiplayer}. \\
+        B $\cdot$ C1 & 2.030 (47,9) & 8,54\,\euro & 5,08\,a & 32,3 / 20,5\,\% & 83,4\,\% & 88,8 & Puzle, casual, novela y terror: \texttt{puzzles}, \texttt{scenes}, \texttt{horror}, \texttt{relaxing}, \texttt{novel}. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.86\textwidth]{02_heatmap_perfiles.png}
+    \caption{Mapa de calor comparado de los perfiles de cluster en el Modelo A y el Modelo B (\texttt{4k}).}
+    \label{fig:heatmap}
+\end{figure}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.86\textwidth]{03_precio_antiguedad_clusters.png}
+    \caption{Distribuciones de precio original (EUR) y antigüedad (años) por segmento en \texttt{4k}.}
+    \label{fig:precio_edad}
+\end{figure}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{04_tfidf_terminos_modelo_B.png}
+    \caption{Diez términos con mayor peso TF-IDF medio en reseñas y descripciones por grupo del Modelo B (\texttt{4k}).}
+    \label{fig:tfidf}
+\end{figure}
+
+\subsection{Comparación controlada \texorpdfstring{$\text{A} \times \text{B}$}{A x B}, ablaciones, sensibilidad y HDBSCAN}
+
+En la comparación inicial del pipeline general (Figura~\ref{fig:crosstab}), filtrando las etiquetas de A a los 4.236 juegos de B (\texttt{A\_sub}), cada grupo de metadatos se divide casi a partes iguales entre los dos grupos de B ($55{,}0\,\%$ / $45{,}0\,\%$ en C0 y $48{,}3\,\%$ / $51{,}7\,\%$ en C1), con $\text{ARI} = 0{,}0049$ ($-0{,}0018$ en \texttt{2k}).
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.58\textwidth]{05_comparacion_A_vs_B.png}
+    \caption{Matriz de contingencia entre \texttt{A\_sub} (etiquetas filtradas del ajuste sobre 4.365 juegos) y \texttt{B} ($n=4.236$).}
+    \label{fig:crosstab}
+\end{figure}
+
+Para eliminar cualquier sesgo derivado de filtrar etiquetas tras entrenar, la Tabla~\ref{tab:controlado} y la Figura~\ref{fig:controlado} muestran el experimento controlado reajustando todas las variantes directamente sobre los mismos 4.236 títulos con semilla \texttt{42}\footnote{Al reentrenar \texttt{A} sobre los 4.236 títulos comunes con semilla \texttt{42} (en vez de filtrar \texttt{A\_sub} desde el ajuste de 4.365 títulos con semilla \texttt{20261109}), los tamaños pasan de $2.384/1.852$ a $2.369/1.867$ en \texttt{A} y de $2.206/2.030$ a $2.204/2.032$ en \texttt{B}, manteniendo la misma orientación de grupos.}:
+\begin{itemize}
+    \item \textbf{Aportación del vocabulario frente a las estadísticas de reseña:} el reajuste común arroja $\text{ARI}(\text{A}, \text{B}) = 0{,}0051$. Añadir únicamente los componentes SVD (\texttt{A\_texto}) ya modifica de raíz la partición de metadatos ($\text{ARI vs.\ A} = 0{,}034$) y alcanza una concordancia mucho mayor con el modelo completo ($\text{ARI vs.\ B} = 0{,}478$) que añadir solo porcentaje positivo y longitud media (\texttt{A\_stats}, $\text{ARI vs.\ A} = 0{,}162$ y $\text{ARI vs.\ B} = 0{,}250$). El vocabulario aporta estructura propia más allá del tono y la extensión de las reseñas, aunque el ajuste completo de \texttt{B} depende de la combinación de ambos bloques.
+    \item \textbf{Estabilidad al remuestreo y sensibilidad a los pesos:} tanto \texttt{A} como \texttt{B} muestran alta reproducibilidad en las submuestras del $80\,\%$ ($\text{ARI}$ medio de $0{,}970$ y $0{,}951$), confirmando que un agrupamiento puede reproducirse con estabilidad aunque sus grupos presenten solapamiento interno (bajo Silhouette). Sin embargo, al reducir a la mitad o duplicar el peso semántico (\texttt{B\_mitad} y \texttt{B\_doble}), el ARI frente a \texttt{B} desciende a $0{,}394$ y $0{,}346$, y con medio peso una submuestra baja hasta $0{,}635$ de estabilidad. Las etiquetas concretas dependen, por tanto, del peso relativo que se asigne al bloque textual frente a los metadatos.
+    \item \textbf{Agrupamiento exploratorio por densidad (\texttt{HDBSCAN}):} ejecutado sobre la matriz de \texttt{B} con tamaño mínimo de grupo 50 y 10 vecinos mínimos (\texttt{min\_cluster\_size=50}, \texttt{min\_samples=10}), \texttt{HDBSCAN} identifica dos grupos pequeños de 122 y 120 juegos y clasifica los otros \textbf{3.994 ($94{,}3\,\%$) como ruido}. Esta configuración exploratoria permite aislar nichos muy compactos, pero ofrece una cobertura insuficiente ($5{,}7\,\%$) cuando se requiere segmentar el catálogo completo, quedando abierta la sensibilidad a otros parámetros de densidad.
+\end{itemize}
+
+\begin{table}[!htbp]
+    \centering
+    \caption{Experimento controlado en \texttt{4k} ($n = 4.236$, K-Means $k=2$, semilla 42, 5 submuestras del 80\,\%).}
+    \label{tab:controlado}
+    \footnotesize
+    \setlength{\tabcolsep}{4.2pt}
+    \begin{tabular}{lrrrrrrr}
+        \toprule
+        \textbf{Variante} & \textbf{$n_0$} & \textbf{$n_1$} & \textbf{Silh.} & \textbf{ARI vs.\ A} & \textbf{ARI vs.\ B} & \textbf{Est.\ mín.} & \textbf{Est.\ media} \\
+        \midrule
+        \texttt{A} (solo metadatos)          & 2.369 & 1.867 & 0,1135 & 1,0000 & 0,0051 & 0,9522 & 0,9703 \\
+        \texttt{A\_stats} (meta + stats)     & 2.144 & 2.092 & 0,1039 & 0,1620 & 0,2503 & 0,9156 & 0,9503 \\
+        \texttt{A\_texto} (meta + SVD $1\times$) & 2.429 & 1.807 & 0,0503 & 0,0341 & 0,4783 & 0,9315 & 0,9604 \\
+        \texttt{B\_mitad} (completo, SVD $0{,}5\times$) & 2.044 & 2.192 & 0,0784 & 0,0484 & 0,3942 & 0,6350 & 0,9022 \\
+        \texttt{B} (completo, SVD $1\times$) & 2.204 & 2.032 & 0,0554 & 0,0051 & 1,0000 & 0,9123 & 0,9512 \\
+        \texttt{B\_doble} (completo, SVD $2\times$) & 1.620 & 2.616 & 0,0575 & 0,0089 & 0,3459 & 0,9776 & 0,9833 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{07_experimento_controlado.png}
+    \caption{Síntesis del experimento controlado 4K: concordancia ARI en ablaciones y pesos, estabilidad al remuestreo, Silhouette en cada geometría y magnitud de efecto externo $|\delta|$ de Cliff.}
+    \label{fig:controlado}
+\end{figure}
+
+\subsection{Validación externa: popularidad comercial y recepción crítica}
+
+La Tabla~\ref{tab:externa} recoge los seis contrastes estadísticos del experimento controlado sobre los 4.236 juegos comunes (con ajuste de Bonferroni $\times 6$), mientras que la Figura~\ref{fig:externa} ilustra las distribuciones completas generadas por el pipeline de validación externa (\texttt{scripts/external\_validation.py}, donde el Modelo A abarca los 4.365 elegibles y el Modelo B los 4.236 con texto\footnote{Los 129 juegos excluidos de B por tener menos de 10 reseñas en inglés carecen todos de nota en Metacritic; por ello, el número de títulos puntuados es 742 tanto en los 4.365 elegibles ($17{,}0\,\%$) como en los 4.236 comunes ($17{,}5\,\%$), y la cobertura del Modelo A pasa de $12{,}5\,\%$ / $22{,}9\,\%$ en la Figura~\ref{fig:externa} ($N=4.365$) a $13{,}0\,\%$ / $23{,}2\,\%$ en el reajuste común de la Tabla~\ref{tab:externa} ($N=4.236$).}):
+\begin{itemize}
+    \item \textbf{Rangos de propietarios (SteamSpy, cobertura del $100\,\%$):} ambos modelos muestran diferencias estadísticamente significativas ($p_{\text{Bonf}} < 0{,}001$), con mayor tamaño de efecto en el \textbf{Modelo B} ($|\delta| = 0{,}402$ frente a $0{,}319$ en \texttt{A}). En el reajuste común de \texttt{A}, el segmento de mayor antigüedad media y menor precio (C1) presenta rangos superiores de propietarios acumulados ($37{,}5\,\%$ con $\ge 100.000$ propietarios frente a $22{,}9\,\%$ en C0; $37{,}0\,\%$ frente a $22{,}2\,\%$ sobre los 4.365 títulos del pipeline general). En \texttt{B}, el segmento de acción/combate/RPG (C0) concentra una proporción muy superior de títulos en tramos altos respecto al de puzle/narrativa/casual ($43{,}8\,\%$ frente a $13{,}6\,\%$ con $\ge 100.000$ propietarios; mediana \texttt{50k..100k} frente a \texttt{0..20k}). Como comprobación auxiliar de robustez en el pipeline general (\texttt{validation\_summary.json}, valores $p$ bilaterales sin ajuste de Bonferroni restringidos a los $n=742$ títulos con crítica), la diferencia de rangos de SteamSpy deja de ser significativa en el Modelo A ($p = 0{,}095$, correlación biserial por rangos $r = -0{,}071$), mientras que persiste en el Modelo B ($p = 9{,}3 \times 10^{-16}$, $r = 0{,}428$).
+    \item \textbf{Cobertura desigual y puntuaciones en Metacritic ($n=742$, $17{,}5\,\%$):} en el reajuste común de \texttt{A}, la cobertura es $13{,}0\,\%$ ($308/2.369$) frente a $23{,}2\,\%$ ($434/1.867$), y entre los títulos puntuados las medianas son $79{,}5$ y $74{,}0$ ($\delta = 0{,}321$, $p_{\text{Bonf}} < 0{,}001$). En \texttt{B} la asimetría de cobertura se amplía hasta una \textbf{brecha de $20{,}1$ puntos porcentuales}: $27{,}2\,\%$ ($599/2.204$) en C0 frente a solo $7{,}0\,\%$ ($143/2.032$) en C1 ($\delta = 0{,}201$, $p_{\text{Bonf}} < 0{,}001$). En cambio, dentro de los títulos efectivamente reseñados de \texttt{B}, las medianas son $77{,}0$ y $75{,}0$, con $\delta = 0{,}077$ y $p_{\text{Bonf}} = 0{,}925$: la evidencia de separación por nota crítica en el Modelo B es muy débil, concentrándose la diferencia externa en qué tipo de juegos reciben cobertura de prensa y no en la calificación otorgada a los pocos que son evaluados.
+\end{itemize}
+
+\begin{table}[!htbp]
+    \centering
+    \caption{Contrastes externos Mann--Whitney bilaterales del experimento controlado ($n=4.236$, Bonferroni $\times 6$).}
+    \label{tab:externa}
+    \footnotesize
+    \setlength{\tabcolsep}{4.2pt}
+    \begin{tabular}{llrrrrrrr}
+        \toprule
+        \textbf{Mod.} & \textbf{Indicador externo} & \textbf{$n_0$} & \textbf{$n_1$} & \textbf{Media 0 / 1} & \textbf{Med.\ 0 / 1} & \textbf{$\delta$ Cliff} & \textbf{$p$ bruto} & \textbf{$p_{\text{Bonf}}$} \\
+        \midrule
+        A & Rango SteamSpy (0--11)  & 2.369 & 1.867 & 1,28 / 2,15 & 0,0 / 2,0   & $-0{,}319$ & $2{,}4 \cdot 10^{-77}$  & $< 0{,}001$ \\
+        A & Cobertura Metacritic    & 2.369 & 1.867 & 13,0 / 23,2\,\% & 0 / 0   & $-0{,}102$ & $3{,}1 \cdot 10^{-18}$  & $< 0{,}001$ \\
+        A & Nota Metacritic (0--100)& 308   & 434   & 78,31 / 72,97 & 79,5 / 74,0 & $+0{,}321$ & $8{,}5 \cdot 10^{-14}$  & $< 0{,}001$ \\
+        \midrule
+        B & Rango SteamSpy (0--11)  & 2.204 & 2.032 & 2,33 / 0,94 & 2,0 / 0,0   & $+0{,}402$ & $1{,}1 \cdot 10^{-122}$ & $< 0{,}001$ \\
+        B & Cobertura Metacritic    & 2.204 & 2.032 & 27,2 / 7,0\,\%  & 0 / 0   & $+0{,}201$ & $1{,}7 \cdot 10^{-66}$  & $< 0{,}001$ \\
+        B & Nota Metacritic (0--100)& 599   & 143   & 75,44 / 74,13 & 77,0 / 75,0 & $+0{,}077$ & $0{,}154$               & $0{,}925$ \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{06_validacion_externa.png}
+    \caption{Validación externa del pipeline general en \texttt{4k} (Modelo A sobre $N=4.365$; Modelo B sobre $N=4.236$).}
+    \label{fig:externa}
+\end{figure}
+
+% =============================================================================
+% 5. CASO DE USO, LIMITACIONES Y REGISTRO DE CAMBIOS
+% =============================================================================
+\section{Caso de uso, limitaciones y registro de cambios}
+
+\subsection{Caso de uso: identificación de competidores con \emph{Left 4 Dead 2}}
+
+Para aterrizar qué cambia en la práctica al usar una u otra representación en un contexto de análisis de mercado, podemos fijarnos en cómo se buscan productos similares o competidores dentro de un catálogo. Si tomamos como referencia \emph{Left 4 Dead 2} (\texttt{appid 550}, \emph{shooter} cooperativo en primera persona) y seleccionamos los cinco juegos más cercanos en distancia euclídea dentro de su mismo grupo en los ajustes controlados de \texttt{A} y \texttt{B}, obtenemos los candidatos de la Tabla~\ref{tab:competidores}.
+
+\begin{table}[!htbp]
+    \centering
+    \caption{Cinco vecinos más próximos a \emph{Left 4 Dead 2} (\texttt{appid 550}) dentro de su segmento en \texttt{A} y \texttt{B}.}
+    \label{tab:competidores}
+    \small
+    \begin{tabularx}{0.96\textwidth}{clYrclY}
+        \toprule
+        & \multicolumn{3}{c}{\textbf{Modelo A (solo metadatos)}} & \multicolumn{3}{c}{\textbf{Modelo B (metadatos + texto)}} \\
+        \cmidrule(lr){2-4} \cmidrule(lr){5-7}
+        \textbf{\#} & \textbf{AppID} & \textbf{Título} & \textbf{Dist.} & \textbf{AppID} & \textbf{Título} & \textbf{Dist.} \\
+        \midrule
+        1 & 500    & \emph{Left 4 Dead}                    & 3,613 & 500    & \emph{Left 4 Dead}                    & 4,147 \\
+        2 & 383150 & \emph{Dead Island Definitive Edition} & 4,999 & 1250   & \emph{Killing Floor}                  & 6,257 \\
+        3 & 268050 & \emph{The Evil Within}                & 5,005 & 104900 & \emph{ORION: Prelude}                 & 6,373 \\
+        4 & 250180 & \emph{METAL SLUG 3}                   & 5,007 & 383150 & \emph{Dead Island Definitive Edition} & 6,429 \\
+        5 & 2320   & \emph{Quake II}                       & 5,027 & 80     & \emph{Counter-Strike: Condition Zero} & 6,443 \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+Ambas listas coinciden en dos títulos: la entrega anterior de la misma saga (\emph{Left 4 Dead}) y \emph{Dead Island Definitive Edition}. Los otros tres puestos cambian por completo:
+\begin{itemize}
+    \item Con \textbf{metadatos (Modelo A)}, aparecen \emph{The Evil Within} (terror individual en tercera persona), \emph{METAL SLUG 3} (arcade 2D) y \emph{Quake II} (\emph{shooter} clásico de ciencia ficción), próximos en precio, época o etiquetas generales pero muy distintos en experiencia de juego.
+    \item Al \textbf{añadir texto (Modelo B)}, esos tres puestos pasan a \emph{Killing Floor}, \emph{ORION: Prelude} y \emph{Counter-Strike: Condition Zero}. Si se busca comparar juegos centrados en supervivencia cooperativa por oleadas, el cambio relevante es la entrada de \emph{Killing Floor} como referente directo para revisar fichas y modos de juego.
+\end{itemize}
+
+El ejemplo también deja claro que el resultado requiere revisión humana: conviene separar entregas de la propia franquicia (\emph{Left 4 Dead}) cuando se analiza competencia externa, y comprobar el enfoque concreto de cada candidato antes de aceptarlo (como ocurre con \emph{Counter-Strike}, centrado en enfrentamiento táctico por equipos más que en cooperativo contra hordas). Dos coincidencias de cinco miden el cambio en la lista de candidatos, mientras que medir formalmente el acierto comercial exigiría etiquetas externas independientes de comparabilidad o sustitución. En resumen, el \textbf{Modelo A} sirve para agrupar títulos por rango de precio y etapa en el catálogo, mientras que el \textbf{Modelo B} resulta más útil para localizar juegos con mecánicas y experiencia similares.
+
+\subsection{Limitaciones críticas y trabajo futuro}
+
+Las conclusiones del estudio están acotadas por cinco limitaciones principales:
+\begin{enumerate}
+    \item \textbf{Alcance del catálogo y sesgo de idioma:} el análisis cubre únicamente juegos de pago consolidados ($\ge 100$ reseñas totales, sin \emph{free-to-play} ni \emph{Early Access}) con al menos 10 reseñas utilizables en inglés. Los 129 títulos descartados muestran que lanzamientos menos visibles y comunidades predominantemente no anglófonas pueden quedar infrarrepresentados.
+    \item \textbf{Cobertura reducida y sesgo de selección en Metacritic:} solo 742 juegos ($17{,}5\,\%$) cuentan con puntuación y su presencia se concentra de forma muy desigual ($27{,}2\,\%$ frente a $7{,}0\,\%$ en B). Extrapolar las notas observadas al $82{,}5\,\%$ del catálogo sin crítica exigiría modelar el mecanismo de selección editorial de la prensa.
+    \item \textbf{Carácter ordinal y descriptivo de SteamSpy:} los intervalos de propietarios son estimaciones aproximadas y la comparación de tamaños de efecto $|\delta|$ es puramente descriptiva; no permite inferir mejoras predictivas ni atribuir causalmente mayores ventas al contenido de las reseñas.
+    \item \textbf{Supuesto de independencia entre títulos:} los contrastes de Mann--Whitney tratan cada juego como una observación independiente, supuesto que pueden debilitar las franquicias y secuelas presentes en el catálogo.
+    \item \textbf{Representación léxica lineal:} TF-IDF + SVD no captura orden sintáctico ni matices contextuales. Como trabajo futuro se plantea incorporar \emph{embeddings} multilingües, explorar sistemáticamente hiperparámetros de densidad para detectar sub-nichos dentro de cada segmento y contrastar los vecinos propuestos con datos externos de sustitución comercial.
+\end{enumerate}
+
+\subsection{Registro de cambios respecto a la presentación en vídeo}
+
+La Tabla~\ref{tab:changelog} detalla las mejoras introducidas respecto a la versión presentada en el vídeo de seguimiento en respuesta a las recomendaciones recibidas.
+
+\begin{table}[!htbp]
+    \centering
+    \caption{Registro de mejoras incorporadas respecto a la versión presentada en el vídeo.}
+    \label{tab:changelog}
+    \footnotesize
+    \begin{tabularx}{0.98\textwidth}{>{\raggedright\arraybackslash\bfseries}p{0.25\textwidth}YY}
+        \toprule
+        Recomendación / Mejora & Implementación realizada & Artefactos en el repositorio \\
+        \midrule
+        Escalado del dataset (\texttt{2k} $\rightarrow$ \texttt{4k}) & Ampliación desde la muestra de 2.000 títulos al censo completo de 4.365 elegibles (4.236 en B), consolidando K-Means en A y conservando \texttt{2k/} archivado. & \texttt{data/interim/4k/}, \texttt{modelos/4k/}, soporte \texttt{{-}{-}dataset \{2k,4k\}} \\
+        \addlinespace[3pt]
+        Comparación equivalente A vs.\ B y aislamiento del texto & Reajuste común de A y B sobre exactamente los mismos 4.236 juegos (\texttt{seed=42}, \texttt{n\_init=10}) y adición de dos ablaciones (\texttt{A\_stats}, \texttt{A\_texto}). & \texttt{scripts/experimento\_4k.py}, \texttt{metricas.csv}, \texttt{asignaciones.csv} \\
+        \addlinespace[3pt]
+        Sensibilidad a pesos y técnica alternativa & Evaluación de \texttt{B\_mitad} ($0{,}5\times$), \texttt{B\_doble} ($2\times$), estabilidad en 5 submuestras del $80\,\%$ y ensayo exploratorio de \texttt{HDBSCAN} con recuento explícito de ruido ($94{,}3\,\%$). & \texttt{metricas.csv}, \texttt{hdbscan.csv}, Fig.~\ref{fig:controlado} \\
+        \addlinespace[3pt]
+        Precisión conceptual sobre Silhouette y ARI & Distinción explícita entre cohesión en la geometría propia, estabilidad por remuestreo y concordancia corregida por azar ($\text{ARI}\approx 0 \neq$ independencia). & \texttt{docs/experimento\_4k.md}, Secciones 3.2 y 4.2 \\
+        \addlinespace[3pt]
+        Significación estadística, efecto y sesgo Metacritic & Contrastes Mann--Whitney bilaterales con ajuste Bonferroni ($\times 6$), $\delta$ de Cliff, denominadores explícitos de cobertura por grupo y análisis del subconjunto puntuado. & \texttt{asociaciones.csv}, \texttt{validation\_summary.json}, Tabla~\ref{tab:externa} \\
+        \addlinespace[3pt]
+        Caso de uso de análisis de mercado & Selección verificable de los 5 vecinos más próximos a \emph{Left 4 Dead 2} (\texttt{appid 550}) en A y B para identificación de competidores y discusión de sus límites. & \texttt{competidores.csv}, Tabla~\ref{tab:competidores}, Sección 5.1 \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\textbf{Alcance y justificación de aspectos no extendidos.} Dentro de las sugerencias abiertas, el método alternativo por densidad (\texttt{HDBSCAN}) se abordó mediante una configuración exploratoria representativa (\texttt{min\_cluster\_size=50}, \texttt{min\_samples=10}) sin desplegar una optimización exhaustiva de su rejilla de hiperparámetros ni métricas no euclídeas: dado que dicha exploración ya mostró que el agrupamiento por densidad deja fuera al $94{,}3\,\%$ de la muestra como ruido y no asigna directamente el $100\,\%$ del catálogo, se priorizó profundizar en la validación estadística y la sensibilidad de pesos sobre K-Means. Asimismo, en el caso de uso se verificó el cambio concreto de candidatos sobre títulos reales, dejando fuera una métrica supervisada de acierto por no existir en fuentes abiertas etiquetas de comparabilidad o sustitución entre videojuegos.
+
+\FloatBarrier
+
+% =============================================================================
+% 6. CONCLUSIONES
+% =============================================================================
+\section{Conclusiones}
+
+Los resultados obtenidos muestran que agrupar videojuegos de Steam usando únicamente metadatos estructurales o añadiendo minería de textos captura dimensiones distintas del catálogo y produce particiones cuya concordancia corregida por azar es prácticamente nula ($\text{ARI} = 0{,}0051$ sobre 4.236 juegos comunes), aunque ambas son muy estables por separado ($\text{ARI}$ medio al remuestreo de $0{,}970$ en A y $0{,}951$ en B). Mientras que los metadatos separan los juegos principalmente por antigüedad y precio, incorporar descripciones y reseñas agregadas por juego los organiza según el tipo de experiencia y mecánicas predominantes.
+
+Las pruebas de ablación confirman que este cambio proviene sobre todo del vocabulario ($\text{ARI} = 0{,}478$ de \texttt{A\_texto} frente a \texttt{B}) más que del porcentaje de reseñas positivas o su longitud ($\text{ARI} = 0{,}250$), si bien las fronteras entre grupos son sensibles al peso relativo asignado al texto. Por otro lado, el ensayo exploratorio con \texttt{HDBSCAN} aísla dos pequeños nichos densos pero clasifica el $94{,}3\,\%$ de los juegos como ruido, lo que respalda el uso de K-Means cuando se busca cubrir todo el catálogo elegible y poder asignar títulos nuevos.
+
+En la validación externa, el Modelo B logra una mayor separación descriptiva en los rangos ordinales de propietarios de SteamSpy ($|\delta| = 0{,}402$ frente a $0{,}319$ en A, ambos $p_{\text{Bonf}} < 0{,}001$) y refleja una fuerte diferencia de cobertura en Metacritic ($27{,}2\,\%$ en el grupo de acción/combate/RPG frente a $7{,}0\,\%$ en el de puzle/narrativa/casual), sin diferencias significativas de puntuación entre los juegos que sí cuentan con nota de prensa ($p_{\text{Bonf}} = 0{,}925$).
+
+Por último, la comparación de vecinos sobre \emph{Left 4 Dead 2} muestra de forma concreta qué aporta el texto en una tarea práctica de identificación de competidores: frente a títulos cercanos solo en precio, fecha o etiquetas amplias, el Modelo B sitúa entre los más próximos a referentes cooperativos directos como \emph{Killing Floor}, facilitando una selección inicial más afín que después puede depurarse con criterio de dominio.
+
+% =============================================================================
+% ANEXO DE REPRODUCCIÓN Y EJECUCIÓN
+% =============================================================================
+\appendix
+\section{Reproducción de experimentos y ejecución de la solución}
+\label{sec:reproduccion}
+
+El repositorio (\url{https://github.com/LeonW05/IAO_TrabajoFinal}) incluye las características procesadas, los modelos entrenados y las tablas de validación de \texttt{2k} y \texttt{4k}, de modo que cualquier evaluador puede reproducir todos los resultados numéricos y figuras en menos de un minuto sin necesidad de claves de API ni conexión a Steam.
+
+\subsection{Entorno y verificación entre versiones}
+
+Desde la raíz del repositorio, crear el entorno virtual e instalar las dependencias fijadas en \texttt{requirements.txt}:
+\begin{verbatim}
+python -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+\end{verbatim}
+El pipeline principal y la generación de figuras se ejecutaron con Python 3.14 y las versiones fijadas en \texttt{requirements.txt} (\texttt{numpy 2.5.5}, \texttt{scipy 1.18.1}, \texttt{scikit-learn 1.9.1}, \texttt{joblib 1.6.0}, \texttt{threadpoolctl 3.8.0} y \texttt{matplotlib 3.11.2}).
+
+Por su parte, \texttt{scripts/experimento\_4k.py} fue validado también en un segundo entorno independiente (Python 3.13.15, \texttt{numpy 2.5.5}, \texttt{scipy 1.18.1} y \texttt{scikit-learn 1.10.0}). Gracias a la fijación de un único hilo BLAS mediante \path{threadpool_limits(limits=1)} y al uso de semillas deterministas, ambos entornos producen resultados numéricos idénticos (diferencia $0{,}0$ en tamaños de grupo, Silhouette, ARI de estabilidad y recuentos de \texttt{HDBSCAN}).
+
+\subsection{Reproducción inmediata desde datos procesados (sin APIs)}
+
+Al estar ya versionados en Git tanto \texttt{data/processed/} como \texttt{external\_dataset.csv} (dentro de \texttt{validacion\_externa/}), se pueden regenerar directamente sin red ni carpeta \texttt{data/raw/} el experimento controlado de cierre (incluidos sus contrastes externos), el clustering de A y B, la comparación $\text{A\_sub} \times \text{B}$ y las figuras sobre \texttt{4k} (o \texttt{2k} cambiando \texttt{{-}{-}dataset}):
+\begin{verbatim}
+.venv/bin/python scripts/experimento_4k.py
+.venv/bin/python scripts/modelo_A/cluster_metadata.py --dataset 4k
+.venv/bin/python scripts/modelo_B/cluster_metadata_text.py --dataset 4k
+.venv/bin/python scripts/compare_models.py --dataset 4k
+.venv/bin/python scripts/generate_figures.py --dataset 4k
+\end{verbatim}
+
+\subsection{Ejecución completa desde las fuentes primarias (con APIs)}
+
+Si se desea reconstruir también la capa \texttt{data/raw/} (excluida de Git por tamaño), copiar \texttt{.env.example} a \texttt{.env}, definir \texttt{STEAM\_API\_KEY} y ejecutar en orden la extracción, preparación de características, agrupamiento y validación externa completa:
+\begin{verbatim}
+.venv/bin/python scripts/games_ids.py
+.venv/bin/python scripts/games_appdetails.py --limit 5000  # por tandas
+.venv/bin/python scripts/appdetails_summary.py
+.venv/bin/python scripts/analyze_candidates.py
+.venv/bin/python scripts/select_sample.py --dataset 4k     # si no existe
+.venv/bin/python scripts/games_reviews.py --dataset 4k
+.venv/bin/python scripts/modelo_A/prepare_features.py --dataset 4k
+.venv/bin/python scripts/modelo_A/cluster_metadata.py --dataset 4k
+.venv/bin/python scripts/modelo_B/prepare_features.py --dataset 4k
+.venv/bin/python scripts/modelo_B/cluster_metadata_text.py --dataset 4k
+.venv/bin/python scripts/compare_models.py --dataset 4k
+.venv/bin/python scripts/fetch_steamspy.py --dataset 4k
+.venv/bin/python scripts/external_validation.py --dataset 4k
+\end{verbatim}
+
+% =============================================================================
+% REFERENCIAS
+% =============================================================================
+{\raggedright
+\selectbiblanguage{spanish}
+\bibliographystyle{babplain}
+\bibliography{referencias}
+}
+
+\end{document}

@@ -128,7 +128,7 @@ la selección del algoritmo ni de k.
 
 ### Dataset `4k` (4.365 juegos, 86 variables)
 
-Se eligió **K-Means con `k=2`** (silhouette `0,1120`; Davies-Bouldin `2,5669`; ARI medio `1,000` entre las 5 semillas), por lo que se persiste `modelos/4k/modelo_A/modelo_A.pkl`.
+Se eligió **K-Means con `k=2`** (silhouette `0,1123`; Davies-Bouldin `2,5667`; ARI medio `1,000` entre las 5 semillas), por lo que se persiste `modelos/4k/modelo_A/modelo_A.pkl`.
 
 | Grupo | Juegos | Peso | Precio medio | Antigüedad media |
 |---|---:|---:|---:|---:|
